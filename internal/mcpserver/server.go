@@ -75,5 +75,6 @@ func New(svc *core.Service) *mcp.Server {
 	mcp.AddTool(server,&mcp.Tool{Name:"brain_find_symbol",Description:"Find code symbols through the cached semantic provider."},func(ctx context.Context,_ *mcp.CallToolRequest,args symbolArgs)(*mcp.CallToolResult,any,error){if svc.Semantic==nil{return nil,nil,fmt.Errorf("semantic provider is not connected: %s",svc.SemanticError)};result,err:=svc.Semantic.FindSymbol(ctx,domain.SymbolQuery{Pattern:args.Pattern,RelativePath:args.RelativePath,IncludeBody:args.IncludeBody,Depth:args.Depth});if err!=nil{return nil,nil,err};return text(result)})
 	type refsArgs struct{NamePath string `json:"name_path"`;RelativePath string `json:"relative_path"`}
 	mcp.AddTool(server,&mcp.Tool{Name:"brain_find_references",Description:"Find references using the cached semantic provider."},func(ctx context.Context,_ *mcp.CallToolRequest,args refsArgs)(*mcp.CallToolResult,any,error){if svc.Semantic==nil{return nil,nil,fmt.Errorf("semantic provider is not connected: %s",svc.SemanticError)};result,err:=svc.Semantic.FindReferences(ctx,args.NamePath,args.RelativePath);if err!=nil{return nil,nil,err};return text(result)})
+	addRoleTools(server)
 	return server
 }
