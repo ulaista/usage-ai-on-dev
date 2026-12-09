@@ -20,7 +20,7 @@ func NewDeveloper(svc *core.Service) *mcp.Server {
 	}
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "brain_developer_run",
-		Description: "Run the guarded developer flow. Existing repositories are recovered first; USER_DIRTY is preserved; incomplete discovery, ownership conflicts and hard-risk work escalate before local inference.",
+		Description: "Run the guarded developer flow. Existing repositories are recovered first; USER_DIRTY is preserved; incomplete discovery, ownership conflicts and hard-risk work escalate before local inference. With local models disabled the strong model owns the task and no local inference runs.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args runArgs) (*mcp.CallToolResult, any, error) {
 		if args.SessionID == "" || args.Task == "" {
 			return nil, nil, fmt.Errorf("session_id and task are required")

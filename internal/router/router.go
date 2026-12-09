@@ -36,7 +36,13 @@ type Decision struct {
 	NoAI                bool                 `json:"no_ai"`
 }
 
-type Router struct{ Stats StatsProvider }
+type Router struct {
+	Stats StatsProvider
+	// DisableLocal forbids local/local-verify routes: work that would go to a
+	// local model is owned by the strong model instead. Mechanical (no-AI)
+	// routes are unaffected.
+	DisableLocal bool
+}
 
 func Classify(task, explicit string) string {
 	t := strings.ToLower(task)
@@ -70,6 +76,14 @@ func Classify(task, explicit string) string {
 }
 
 func (r Router) Decide(ctx context.Context, req Request) (Decision, error) {
+	d, err := r.decide(ctx, req)
+	if err != nil || !r.DisableLocal || (d.Route != "local" && d.Route != "local-verify") {
+		return d, err
+	}
+	return Decision{Route: "strong", TaskType: d.TaskType, Risk: d.Risk, Reason: "local models are disabled; the strong model owns all AI work", RecommendedContext: d.RecommendedContext}, nil
+}
+
+func (r Router) decide(ctx context.Context, req Request) (Decision, error) {
 	typeName := Classify(req.Task, req.TaskType)
 	if req.CacheHit || req.SemanticOnly {
 		return Decision{Route: "mechanical", TaskType: typeName, Risk: "low", Reason: "request can be answered from deterministic cache/semantic state", NoAI: true, LocalConfidence: 1}, nil

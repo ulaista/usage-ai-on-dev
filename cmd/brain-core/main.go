@@ -32,10 +32,14 @@ func printJSON(v any){data,_:=json.MarshalIndent(v,"","  ");fmt.Println(string(d
 func main(){
 	root:=flag.String("root",".","project root");flag.Parse();if flag.NArg()<1{usage();os.Exit(2)};abs,err:=filepath.Abs(*root);if err!=nil{log.Fatal(err)};cfg,err:=config.Load(abs);if err!=nil{log.Fatal(err)};ctx:=context.Background()
 	switch flag.Arg(0){
+	case "hardware","hardware-accept","hardware-reset","autotune","autotune-show","autotune-accept","local-run":
+		if !cfg.LocalModelsEnabled{log.Fatalf("%s: %s",flag.Arg(0),config.LocalModelsDisabledMessage)}
+	}
+	switch flag.Arg(0){
 	case "init":
-		if err:=cfg.Save();err!=nil{log.Fatal(err)};svc,err:=core.Open(ctx,cfg,false);if err!=nil{log.Fatal(err)};defer svc.Close();view,_:=hardware.Review(ctx,cfg.StateDir);project,_:=(projectmode.Engine{Root:cfg.Root,StateDir:cfg.StateDir}).Detect(ctx);printJSON(map[string]any{"state_dir":cfg.StateDir,"database":cfg.DatabasePath,"semantic_provider":cfg.SemanticProvider,"hardware":view,"project":project})
+		if err:=cfg.Save();err!=nil{log.Fatal(err)};svc,err:=core.Open(ctx,cfg,false);if err!=nil{log.Fatal(err)};defer svc.Close();project,_:=(projectmode.Engine{Root:cfg.Root,StateDir:cfg.StateDir}).Detect(ctx);out:=map[string]any{"state_dir":cfg.StateDir,"database":cfg.DatabasePath,"semantic_provider":cfg.SemanticProvider,"local_models_enabled":cfg.LocalModelsEnabled,"project":project};if cfg.LocalModelsEnabled{view,_:=hardware.Review(ctx,cfg.StateDir);out["hardware"]=view};printJSON(out)
 	case "status":
-		svc,err:=core.Open(ctx,cfg,false);if err!=nil{log.Fatal(err)};defer svc.Close();status,err:=svc.Status(ctx);if err!=nil{log.Fatal(err)};if view,err:=hardware.Review(ctx,cfg.StateDir);err==nil{status["hardware_policy"]=view};if report,err:=autotune.LoadReport(autotune.ReportPath(cfg.StateDir));err==nil{status["autotune_recommendation"]=report.Recommendation};if eco,err:=svc.Store.EconomySummary(ctx);err==nil{status["token_economy"]=eco};if project,err:=(projectmode.Engine{Root:cfg.Root,StateDir:cfg.StateDir}).Detect(ctx);err==nil{status["project"]=project};printJSON(status)
+		svc,err:=core.Open(ctx,cfg,false);if err!=nil{log.Fatal(err)};defer svc.Close();status,err:=svc.Status(ctx);if err!=nil{log.Fatal(err)};if cfg.LocalModelsEnabled{if view,err:=hardware.Review(ctx,cfg.StateDir);err==nil{status["hardware_policy"]=view};if report,err:=autotune.LoadReport(autotune.ReportPath(cfg.StateDir));err==nil{status["autotune_recommendation"]=report.Recommendation}};if eco,err:=svc.Store.EconomySummary(ctx);err==nil{status["token_economy"]=eco};if project,err:=(projectmode.Engine{Root:cfg.Root,StateDir:cfg.StateDir}).Detect(ctx);err==nil{status["project"]=project};printJSON(status)
 	case "project-detect":
 		project,err:=(projectmode.Engine{Root:cfg.Root,StateDir:cfg.StateDir}).Detect(ctx);if err!=nil{log.Fatal(err)};printJSON(project)
 	case "project-begin":

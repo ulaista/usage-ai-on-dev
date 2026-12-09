@@ -45,7 +45,7 @@ See `docs/ARCHITECTURE_V2.md` for component boundaries and migration policy.
 - Go AST structural extraction plus bounded Python/JS/TS extraction.
 - Strict token budgets for repo map, semantic evidence and final context.
 - Project Brain MCP server using the official Go MCP SDK.
-- Typed BAML contracts for routing and bounded local-worker evidence.
+- Typed BAML contracts for routing and bounded local-worker evidence (local models are opt-in, see below).
 - Python reference MVP retained for A/B comparison.
 
 ## Build V2
@@ -148,6 +148,21 @@ V2 MCP tools:
 - `brain_find_references`
 
 The coding agent should talk to this stable surface instead of depending directly on Serena, SQLite or the local-model implementation.
+
+## Local models (disabled by default)
+
+The local-model layer (Ollama worker, hardware policy, autotune, local routing) is **off by default**. With it off:
+
+- the router never returns `local` or `local-verify`; AI work is routed to the strong model, mechanical cache/semantic answers still avoid AI;
+- `brain_hardware*`, `brain_autotune*` and `brain_local_run` MCP tools are not registered;
+- `hardware*`, `autotune*` and `local-run` CLI commands exit with an explanatory error;
+- status/init do not probe hardware, and Ollama does not need to be installed.
+
+To enable it, set in `.project-brain/config.v2.json`:
+
+```json
+"local_models_enabled": true
+```
 
 ## Local AI contracts
 

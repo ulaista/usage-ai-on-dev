@@ -62,3 +62,23 @@ func TestUnreliableWorkloadEscalates(t *testing.T) {
 		t.Fatalf("unreliable local workload should escalate: %#v", d)
 	}
 }
+
+func TestDisableLocalRoutesStrong(t *testing.T) {
+	healthy := fakeStats{stats: domain.WorkloadStats{TaskType: "docs", Samples: 50, Reviewed: 50, AcceptanceRate: 1}}
+	for name, stats := range map[string]fakeStats{"cold": {}, "healthy": healthy} {
+		d, err := (Router{Stats: stats, DisableLocal: true}).Decide(context.Background(), Request{Task: "update README docs"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Route != "strong" || d.LocalConfidence != 0 {
+			t.Fatalf("%s: disabled local models must route strong: %#v", name, d)
+		}
+	}
+	d, err := (Router{DisableLocal: true}).Decide(context.Background(), Request{Task: "where is Login used", CacheHit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Route != "mechanical" || !d.NoAI {
+		t.Fatalf("mechanical routes must stay available: %#v", d)
+	}
+}
