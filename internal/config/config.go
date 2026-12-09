@@ -7,17 +7,21 @@ import (
 )
 
 type Config struct {
-	Root             string   `json:"root"`
-	StateDir         string   `json:"state_dir"`
-	DatabasePath     string   `json:"database_path"`
-	LocalModel       string   `json:"local_model"`
-	OllamaURL        string   `json:"ollama_url"`
-	TargetContext    int      `json:"target_context_tokens"`
-	RepoMapTokens    int      `json:"repo_map_tokens"`
-	RepoMapMaxFiles  int      `json:"repo_map_max_files"`
-	SerenaCommand    string   `json:"serena_command"`
-	SerenaArgs       []string `json:"serena_args"`
-	SemanticProvider string   `json:"semantic_provider"`
+	Root         string `json:"root"`
+	StateDir     string `json:"state_dir"`
+	DatabasePath string `json:"database_path"`
+	// LocalModelsEnabled turns on the Ollama/local-model layer (hardware
+	// policy, autotune, local worker and local routing). It is off by default:
+	// every AI task is then owned by the strong coding model.
+	LocalModelsEnabled bool     `json:"local_models_enabled"`
+	LocalModel         string   `json:"local_model"`
+	OllamaURL          string   `json:"ollama_url"`
+	TargetContext      int      `json:"target_context_tokens"`
+	RepoMapTokens      int      `json:"repo_map_tokens"`
+	RepoMapMaxFiles    int      `json:"repo_map_max_files"`
+	SerenaCommand      string   `json:"serena_command"`
+	SerenaArgs         []string `json:"serena_args"`
+	SemanticProvider   string   `json:"semantic_provider"`
 }
 
 func Default(root string) Config {
@@ -36,6 +40,9 @@ func Default(root string) Config {
 		SerenaArgs:       []string{"--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server"},
 	}
 }
+
+// LocalModelsDisabledMessage explains how to enable commands that need the local-model layer.
+const LocalModelsDisabledMessage = "local models are disabled; set \"local_models_enabled\": true in .project-brain/config.v2.json to enable them"
 
 func Load(root string) (Config, error) {
 	cfg := Default(root)

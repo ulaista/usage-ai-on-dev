@@ -10,4 +10,4 @@ For every user task, call the `project-brain` MCP tools before broad repository 
 4. For work spanning multiple files or architectural decisions, call `brain_intent_create`, then split the implementation with `brain_batch_create`.
 5. Before completion, run relevant verification and the Project Brain drift workflow required by @AGENTS.md.
 
-Use the local Ollama worker only when Project Brain routes the task to it. Escalate security, database migration, breaking API, production incident, and architecture decisions to the strongest available model.
+Local models are disabled by default (`local_models_enabled: false`), so Project Brain routes all AI work to you; do not call `brain_local_run` or start Ollama. Escalate security, database migration, breaking API, production incident, and architecture decisions to the strongest available model.

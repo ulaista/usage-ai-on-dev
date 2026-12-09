@@ -63,10 +63,14 @@ func (e Engine) Prepare(ctx context.Context, sessionID, task string) (Plan, erro
 			if findErr==nil&&strings.TrimSpace(result.Raw)!=""{semanticEvidence=append(semanticEvidence,SemanticEvidence{Query:term,Result:result})}
 		}
 	}
-	view,err:=hardware.Review(ctx,e.Service.Config.StateDir);if err!=nil{return Plan{},err};steps=append(steps,"hardware_policy_review")
-	compiled,err:=(contextpkg.Compiler{Service:e.Service}).CompileCached(ctx,task,view.Effective.SoftContextTokens);if err!=nil{return Plan{},err};if compiled.Hit{steps=append(steps,"context_cache_reuse")}else{steps=append(steps,"context_compile")}
-	model:=e.Service.Config.LocalModel;if view.Effective.PreferredModel!=""{model=view.Effective.PreferredModel}
-	route,err:=(router.Router{Stats:e.Service.Store}).Decide(ctx,router.Request{Task:task,TaskType:baseline.TaskKind,Model:model,ContextTokens:compiled.Packet.EstimatedTokens,ProjectMode:baseline.Project.Mode,DiscoveryReady:impact.DiscoveryReady});if err!=nil{return Plan{},err};steps=append(steps,"adaptive_route")
+	localEnabled:=e.Service.Config.LocalModelsEnabled
+	contextBudget:=e.Service.Config.TargetContext;model:=""
+	if localEnabled{
+		view,err:=hardware.Review(ctx,e.Service.Config.StateDir);if err!=nil{return Plan{},err};steps=append(steps,"hardware_policy_review")
+		contextBudget=view.Effective.SoftContextTokens;model=e.Service.Config.LocalModel;if view.Effective.PreferredModel!=""{model=view.Effective.PreferredModel}
+	}
+	compiled,err:=(contextpkg.Compiler{Service:e.Service}).CompileCached(ctx,task,contextBudget);if err!=nil{return Plan{},err};if compiled.Hit{steps=append(steps,"context_cache_reuse")}else{steps=append(steps,"context_compile")}
+	route,err:=(router.Router{Stats:e.Service.Store,DisableLocal:!localEnabled}).Decide(ctx,router.Request{Task:task,TaskType:baseline.TaskKind,Model:model,ContextTokens:compiled.Packet.EstimatedTokens,ProjectMode:baseline.Project.Mode,DiscoveryReady:impact.DiscoveryReady});if err!=nil{return Plan{},err};steps=append(steps,"adaptive_route")
 	local,strong:=plannedAI(route);warnings:=[]string{}
 	if len(baseline.UserDirty)>0{warnings=append(warnings,"pre-existing developer changes are protected as USER_DIRTY and must not be reverted or overwritten implicitly")}
 	if len(impact.Ownership.Conflicts)>0{warnings=append(warnings,"files changed after baseline overlap USER_DIRTY; require explicit conflict-aware review before applying edits")}
@@ -78,6 +82,7 @@ func (e Engine) Run(ctx context.Context, sessionID, task string) (RunResult, err
 	plan,err:=e.Prepare(ctx,sessionID,task);if err!=nil{return RunResult{},err}
 	out:=RunResult{Plan:plan,StrongOwnership:plan.Route.Route=="strong",NoAI:plan.Route.NoAI||plan.Route.Route=="mechanical"}
 	if out.StrongOwnership||out.NoAI{return out,nil}
+	if !e.Service.Config.LocalModelsEnabled{out.StrongOwnership=true;return out,nil}
 	if plan.Project.Mode=="existing"&&!plan.Impact.DiscoveryReady{return RunResult{},fmt.Errorf("existing project discovery contract is not ready")}
 	if len(plan.Impact.Ownership.Conflicts)>0{out.StrongOwnership=true;out.Plan.Warnings=append(out.Plan.Warnings,"local execution suppressed because USER_DIRTY overlap changed after baseline");return out,nil}
 	view,err:=hardware.Review(ctx,e.Service.Config.StateDir);if err!=nil{return RunResult{},err}
