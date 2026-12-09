@@ -26,11 +26,11 @@ import (
 	"github.com/ulaista/usage-ai-on-dev/internal/verification"
 )
 
-func usage(){fmt.Fprintln(os.Stderr,"usage: brain-core [--root PATH] <init|status|project-detect|project-begin|project-impact|developer-flow|developer-run|hardware|hardware-accept|hardware-reset|autotune|autotune-show|autotune-accept|context|context-delta|repo-map|local-run|economy|mcp|semantic-find|telemetry>")}
+func usage(){fmt.Fprintln(os.Stderr,"usage: brain-core [--root PATH] <init|status|project-detect|project-begin|project-impact|developer-flow|developer-run|hardware|hardware-accept|hardware-reset|autotune|autotune-show|autotune-accept|context|context-delta|repo-map|local-run|economy|mcp|semantic-find|telemetry|agents>")}
 func printJSON(v any){data,_:=json.MarshalIndent(v,"","  ");fmt.Println(string(data))}
 
 func main(){
-	root:=flag.String("root",".","project root");flag.Parse();if flag.NArg()<1{usage();os.Exit(2)};abs,err:=filepath.Abs(*root);if err!=nil{log.Fatal(err)};cfg,err:=config.Load(abs);if err!=nil{log.Fatal(err)};ctx:=context.Background()
+	root:=flag.String("root",".","project root");flag.Parse();if flag.NArg()<1{usage();os.Exit(2)};if flag.Arg(0)=="agents"{os.Exit(runAgents(flag.Args()[1:],os.Stdout,os.Stderr))};abs,err:=filepath.Abs(*root);if err!=nil{log.Fatal(err)};cfg,err:=config.Load(abs);if err!=nil{log.Fatal(err)};ctx:=context.Background()
 	switch flag.Arg(0){
 	case "hardware","hardware-accept","hardware-reset","autotune","autotune-show","autotune-accept","local-run":
 		if !cfg.LocalModelsEnabled{log.Fatalf("%s: %s",flag.Arg(0),config.LocalModelsDisabledMessage)}
