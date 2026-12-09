@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 type Config struct {
@@ -37,7 +38,7 @@ func Default(root string) Config {
 		RepoMapMaxFiles:  8000,
 		SemanticProvider: "serena",
 		SerenaCommand:    "uvx",
-		SerenaArgs:       []string{"--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server"},
+		SerenaArgs:       []string{"--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server", "--open-web-dashboard", "false"},
 	}
 }
 
@@ -75,7 +76,27 @@ func Load(root string) (Config, error) {
 	if cfg.RepoMapMaxFiles <= 0 {
 		cfg.RepoMapMaxFiles = 8000
 	}
+	cfg.SerenaArgs = withoutDashboardPopup(cfg.SerenaArgs)
 	return cfg, nil
+}
+
+// withoutDashboardPopup stops Serena from opening its web dashboard in the
+// browser on every MCP start. Configs saved before this default existed lack
+// the flag; an explicit --open-web-dashboard value is left untouched.
+func withoutDashboardPopup(args []string) []string {
+	startsServer := false
+	for _, a := range args {
+		if strings.HasPrefix(a, "--open-web-dashboard") {
+			return args
+		}
+		if a == "start-mcp-server" {
+			startsServer = true
+		}
+	}
+	if !startsServer {
+		return args
+	}
+	return append(append([]string{}, args...), "--open-web-dashboard", "false")
 }
 
 func (c Config) Save() error {
