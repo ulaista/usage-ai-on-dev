@@ -42,9 +42,11 @@ type ReviewInput struct {
 	ChangedFiles []string
 }
 
-// ReviewLevel maps risk and diff size to skip, light or strong review.
+// ReviewLevel maps risk, sensitivity, tier and diff size to skip, light or
+// strong review. Gates on where AI may run (HardGate, DiscoveryRequired) do not
+// raise the review; only the task's risk and its change do.
 func ReviewLevel(d Decision, in ReviewInput) (string, string) {
-	if d.Risk == "high" || d.HardGate {
+	if d.Risk == "high" {
 		return ReviewStrong, fmt.Sprintf("high-risk %s task", d.TaskType)
 	}
 	for _, f := range in.ChangedFiles {
@@ -52,11 +54,19 @@ func ReviewLevel(d Decision, in ReviewInput) (string, string) {
 			return ReviewStrong, "touches a sensitive path: " + f
 		}
 	}
+	if in.DiffKnown && len(in.ChangedFiles) > 0 && allDocs(in.ChangedFiles) {
+		// The diff is the ground truth: docs about a sensitive topic are
+		// still docs.
+		return ReviewSkip, "documentation-only change"
+	}
+	if d.Sensitive != "" {
+		return ReviewStrong, "sensitive work (" + d.Sensitive + "): auth, payments, prices, security, data and deploy always get code-reviewer"
+	}
 	if !in.DiffKnown {
-		if d.Risk == "medium" {
-			return ReviewStrong, "medium risk and the diff size is unknown"
+		if d.Tier == TierS && !d.RequireStrongReview {
+			return ReviewSkip, "tier S: no code-reviewer, run the project's tests; call brain_route with the diff if the change grew"
 		}
-		return ReviewLight, "diff size unknown; call brain_route again after the change"
+		return ReviewLight, "not decided yet: the diff is unknown; call brain_route(task, session_id) after the change"
 	}
 	files := len(in.ChangedFiles)
 	if files == 0 && in.DiffLines == 0 {
@@ -67,9 +77,6 @@ func ReviewLevel(d Decision, in ReviewInput) (string, string) {
 	}
 	if d.Risk == "medium" && in.DiffLines > mediumRiskLine {
 		return ReviewStrong, fmt.Sprintf("medium risk with %d changed lines", in.DiffLines)
-	}
-	if files > 0 && allDocs(in.ChangedFiles) {
-		return ReviewSkip, "documentation-only change"
 	}
 	for _, f := range in.ChangedFiles {
 		if manifestPath.MatchString(filepath.ToSlash(f)) {

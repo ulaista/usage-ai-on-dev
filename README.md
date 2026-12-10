@@ -154,8 +154,8 @@ V2 MCP tools:
 - `brain_find_references`
 - `brain_roles_list`
 - `brain_role`
-- `brain_route` (returns `review: skip|light|strong`)
-- `brain_developer_flow`
+- `brain_route` (returns `tier: S|M|L` and `review: skip|light|strong`)
+- `brain_developer_flow` (compact by default; `detail=full` for the whole plan)
 
 The coding agent should talk to this stable surface instead of depending directly on Serena, SQLite or the local-model implementation.
 
@@ -201,15 +201,33 @@ Every role run can be recorded in `.project-brain/brain.db` (table `role_runs`):
 - **Report.** `brain-core telemetry --roles [--json] [--global]` or `brain_telemetry(roles=true)`: runs, average time, tokens (cache reads included) and cost (left out when a model has no known price), findings, acceptance rate (accepted ÷ judged, over runs with a verdict), clients.
 - **Manual record.** `brain-core telemetry record --role planner --client codex --duration-ms 40000 --input-tokens 12000 --findings 2` for clients without hooks.
 
+### Task tiers
+
+`brain_route` and `brain_developer_flow` classify every task as `tier: S|M|L` with `tier_reason`, from the task text (Russian and English) and, once known, the diff. The tiers match the global agent rules:
+
+| tier | When | What the orchestrator does |
+| --- | --- | --- |
+| `S` | typo, text, style, one value; ≤1 file and ~20 lines | edits directly and runs the tests; no developer flow, no roles |
+| `M` | 2–3 files or logic within one session | `brain_context(task, role=…)` with the small budget; roles by their own rules |
+| `L` | DB schema, migrations, public API, architecture, several sessions, 3+ files with logic | full developer flow, `planner` (intent and batches), then review |
+
+Sensitive work — auth, payments, prices, security, personal data, deploy — is at least `M`, sets `sensitive` and `require_strong_review`, and always gets `review: strong`. Words are matched as whole words or stems (`центр` is not `цена`).
+
+An existing project that has not passed discovery still keeps local AI away (`hard_gate`, `discovery_required`), but that gate no longer raises risk or review: a typo in a brownfield repository is `tier: S`, `review: skip`.
+
+`brain-core developer-flow` and `brain_developer_flow` return a compact answer by default: route, tier, review, an impact summary (top affected files, tests, config, user-dirty files) and the context markdown. `--full` / `detail=full` returns the whole plan with baseline, semantic evidence, context packet and mechanical steps. A tier-S task also gets the small role context budget and skips the semantic lookups.
+
 ### Proportional review
 
-`brain_route` (and `route` inside `brain_developer_flow`) returns `review: skip|light|strong` with `review_reason`. It is computed from risk and the size of the session's own diff (user-dirty files the session did not touch are excluded; pass `diff_lines` / `changed_files` to override):
+`brain_route` (and `route` inside `brain_developer_flow`) returns `review: skip|light|strong` with `review_reason`. The flag is final only after the change, when the diff is known. It is computed from risk, sensitivity and the size of the session's own diff (user-dirty files the session did not touch are excluded; pass `diff_lines` / `changed_files` to override):
 
 | review | When | What the orchestrator does |
 | --- | --- | --- |
 | `skip` | only docs, or ≤15 lines in ≤2 files at low risk | no `code-reviewer`, project tests are enough |
-| `light` | ordinary change, or diff unknown | reread own diff and run tests; `code-reviewer` only if unsure |
-| `strong` | high risk, `require_strong_review`, sensitive paths (auth, migrations, CI, deploy config, `.env`), >300 lines or >8 files, medium risk with >100 lines | `code-reviewer` is mandatory |
+| `light` | ordinary change, or diff unknown yet (`review_reason` says it is not decided) | reread own diff and run tests; `code-reviewer` only if unsure |
+| `strong` | high risk, sensitive task (`sensitive`), sensitive paths (auth, migrations, CI, deploy config, `.env`), >300 lines or >8 files, medium risk with >100 lines | `code-reviewer` is mandatory |
+
+Before the change (diff unknown) a tier-S task gets `skip`, a sensitive or high-risk task `strong`, everything else `light` with the reason "not decided yet".
 
 The roles block written by `agents sync` explains the flag and the telemetry loop to every AI.
 

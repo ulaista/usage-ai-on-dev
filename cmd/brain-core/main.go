@@ -47,7 +47,7 @@ func main(){
 	case "project-impact":
 		if flag.NArg()<2{log.Fatal("project-impact requires session-id")};impact,err:=(projectmode.Engine{Root:cfg.Root,StateDir:cfg.StateDir}).Impact(ctx,flag.Arg(1));if err!=nil{log.Fatal(err)};printJSON(impact)
 	case "developer-flow","developer-run":
-		if flag.NArg()<3{log.Fatalf("%s requires session-id and task",flag.Arg(0))};svc,err:=core.Open(ctx,cfg,true);if err!=nil{log.Fatal(err)};defer svc.Close();engine:=developerflow.Engine{Service:svc};if flag.Arg(0)=="developer-flow"{plan,err:=engine.Prepare(ctx,flag.Arg(1),flag.Arg(2));if err!=nil{log.Fatal(err)};printJSON(plan)}else{result,err:=engine.Run(ctx,flag.Arg(1),flag.Arg(2));if err!=nil{log.Fatal(err)};printJSON(result)}
+		full,flowArgs:=false,[]string{};for _,a:=range flag.Args()[1:]{switch{case (a=="--full"||a=="-full")&&flag.Arg(0)=="developer-flow":full=true;case strings.HasPrefix(a,"-")&&len(flowArgs)<2:log.Fatalf("%s: unknown flag %s (developer-flow accepts --full)",flag.Arg(0),a);default:flowArgs=append(flowArgs,a)}};if len(flowArgs)<2{log.Fatalf("%s requires session-id and task",flag.Arg(0))};sessionID,task:=flowArgs[0],strings.Join(flowArgs[1:]," ");svc,err:=core.Open(ctx,cfg,true);if err!=nil{log.Fatal(err)};defer svc.Close();engine:=developerflow.Engine{Service:svc};if flag.Arg(0)=="developer-flow"{plan,err:=engine.Prepare(ctx,sessionID,task);if err!=nil{log.Fatal(err)};if full{printJSON(plan)}else{printJSON(plan.Summary())}}else{result,err:=engine.Run(ctx,sessionID,task);if err!=nil{log.Fatal(err)};printJSON(result)}
 	case "hardware":
 		view,err:=hardware.Review(ctx,cfg.StateDir);if err!=nil{log.Fatal(err)};printJSON(view)
 	case "hardware-accept":

@@ -77,7 +77,8 @@ no `config.toml` change is needed. Verified with codex-cli 0.169.0: a
 
 The managed block in `~/.codex/AGENTS.md` tells Codex the roles exist, when to
 use each and that `brain_role` serves their instructions. It also explains the
-`review: skip|light|strong` flag from `brain_route` and how to close the
+task tiers S/M/L (S: no flow, no roles), the `review: skip|light|strong` flag
+from `brain_route` (final only after the change) and how to close the
 telemetry loop (`brain_role_report` verdict with accepted / fixed / refused).
 
 ### Kimi (`--target kimi`)

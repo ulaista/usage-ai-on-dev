@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: Ревьюер кода. Используй после изменения кода (перед коммитом, PR или деплоем) по флагу review из brain_route(task, session_id): review=strong — обязательно (а также при require_strong_review или высоком risk), review=light — только если сомневаешься в своей правке, review=skip — не вызывай. Ищет баги, уязвимости, регрессии и нарушения правил CLAUDE.md проекта в текущем diff. Код не правит, возвращает проверенные находки по важности.
+description: Ревьюер кода. Используй после изменения кода (перед коммитом, PR или деплоем) по флагу review из brain_route(task, session_id), вызванного после правки: review=strong — обязательно (а также при require_strong_review, sensitive или высоком risk), review=light — только если сомневаешься в своей правке, review=skip — не вызывай. Ищет баги, уязвимости, регрессии и нарушения правил CLAUDE.md проекта в текущем diff. Код не правит, возвращает проверенные находки по важности. Для задач категории S (опечатка, текст, стиль, одно значение) не вызывай.
 tier: strong
 capabilities: read, bash
 brain_tools: brain_project_impact, brain_context, brain_route, brain_find_symbol, brain_find_references, brain_role_report
