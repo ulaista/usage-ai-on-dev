@@ -27,6 +27,7 @@ type Plan struct {
 	Impact               projectmode.Impact      `json:"impact"`
 	Semantic             []SemanticEvidence      `json:"semantic_evidence,omitempty"`
 	Context              contextpkg.CachedPacket `json:"context"`
+	ContextBudget        int                     `json:"context_budget_tokens"`
 	Route                router.Decision         `json:"route"`
 	MechanicalOperations int                     `json:"mechanical_operations"`
 	MechanicalSteps      []string                `json:"mechanical_steps"`
@@ -60,8 +61,13 @@ func (e Engine) Prepare(ctx context.Context, sessionID, task string) (Plan, erro
 	pm:=projectmode.Engine{Root:e.Service.Config.Root,StateDir:e.Service.Config.StateDir}
 	baseline,err:=pm.Begin(ctx,sessionID,task);if err!=nil{return Plan{},err}
 	impact,err:=pm.Impact(ctx,sessionID);if err!=nil{return Plan{},err}
+	// The task text alone already tells a small task: it gets the small role
+	// budget and skips the semantic lookups (the diff refines the tier later).
+	textTier,_,_:=router.TaskTier(task,router.Classify(task,baseline.TaskKind),router.TierInput{})
+	small:=textTier==router.TierS
 	semanticEvidence:=[]SemanticEvidence{}
-	if baseline.Project.Mode=="existing"&&e.Service.Semantic!=nil{
+	if small{steps=append(steps,"tier_s_skip_semantic")}
+	if baseline.Project.Mode=="existing"&&e.Service.Semantic!=nil&&!small{
 		for _,term:=range semanticTerms(task,4){
 			result,findErr:=e.Service.Semantic.FindSymbol(ctx,domain.SymbolQuery{Pattern:term,Depth:1})
 			steps=append(steps,"semantic_find:"+term)
@@ -74,7 +80,7 @@ func (e Engine) Prepare(ctx context.Context, sessionID, task string) (Plan, erro
 		view,err:=hardware.Review(ctx,e.Service.Config.StateDir);if err!=nil{return Plan{},err};steps=append(steps,"hardware_policy_review")
 		contextBudget=view.Effective.SoftContextTokens;model=e.Service.Config.LocalModel;if view.Effective.PreferredModel!=""{model=view.Effective.PreferredModel}
 	}
-	if e.ContextBudget>0{contextBudget=e.ContextBudget}
+	if e.ContextBudget>0{contextBudget=e.ContextBudget}else if small&&e.Service.Config.RoleContextTokens>0&&e.Service.Config.RoleContextTokens<contextBudget{contextBudget=e.Service.Config.RoleContextTokens}
 	compiled,err:=(contextpkg.Compiler{Service:e.Service}).CompileCached(ctx,task,contextBudget);if err!=nil{return Plan{},err};if compiled.Hit{steps=append(steps,"context_cache_reuse")}else{steps=append(steps,"context_compile")}
 	// At task start the session has usually changed nothing yet: the review level
 	// then comes from risk alone, and brain_route(task, session_id) after the
@@ -84,8 +90,8 @@ func (e Engine) Prepare(ctx context.Context, sessionID, task string) (Plan, erro
 	local,strong:=plannedAI(route);warnings:=[]string{}
 	if len(baseline.UserDirty)>0{warnings=append(warnings,"pre-existing developer changes are protected as USER_DIRTY and must not be reverted or overwritten implicitly")}
 	if len(impact.Ownership.Conflicts)>0{warnings=append(warnings,"files changed after baseline overlap USER_DIRTY; require explicit conflict-aware review before applying edits")}
-	if baseline.Project.Mode=="existing"&&len(semanticEvidence)==0{warnings=append(warnings,"semantic evidence is unavailable or empty; continue with repo-map/context evidence and require stronger verification for broad changes")}
-	return Plan{SessionID:sessionID,Task:task,Project:baseline.Project,Baseline:baseline,Impact:impact,Semantic:semanticEvidence,Context:compiled,Route:route,MechanicalOperations:len(steps),MechanicalSteps:steps,PlannedLocalAICalls:local,PlannedStrongAICalls:strong,PreserveUserDirty:true,Warnings:warnings},nil
+	if baseline.Project.Mode=="existing"&&len(semanticEvidence)==0&&!small{warnings=append(warnings,"semantic evidence is unavailable or empty; continue with repo-map/context evidence and require stronger verification for broad changes")}
+	return Plan{SessionID:sessionID,Task:task,Project:baseline.Project,Baseline:baseline,Impact:impact,Semantic:semanticEvidence,Context:compiled,ContextBudget:contextBudget,Route:route,MechanicalOperations:len(steps),MechanicalSteps:steps,PlannedLocalAICalls:local,PlannedStrongAICalls:strong,PreserveUserDirty:true,Warnings:warnings},nil
 }
 
 func (e Engine) Run(ctx context.Context, sessionID, task string) (RunResult, error) {

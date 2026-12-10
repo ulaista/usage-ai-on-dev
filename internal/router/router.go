@@ -39,9 +39,22 @@ type Decision struct {
 	Historical          domain.WorkloadStats `json:"historical"`
 	HardGate            bool                 `json:"hard_gate"`
 	NoAI                bool                 `json:"no_ai"`
-	// Review is how much review the change needs: skip, light or strong.
+	// Review is how much review the change needs: skip, light or strong. It is
+	// meaningful after the change, when the diff is known (brain_route with
+	// session_id or diff_lines/changed_files).
 	Review       string `json:"review"`
 	ReviewReason string `json:"review_reason"`
+	// Tier is the task category S, M or L (see TaskTier): how much flow and
+	// how many roles the task deserves.
+	Tier       string `json:"tier"`
+	TierReason string `json:"tier_reason"`
+	// Sensitive names what made the task sensitive (auth, payments, prices,
+	// security, personal data, deploy); such work always gets a strong review.
+	Sensitive string `json:"sensitive,omitempty"`
+	// DiscoveryRequired: an existing project has not passed the discovery
+	// contract yet, so no local AI may touch it. It gates local execution
+	// only; it says nothing about the task's risk or review.
+	DiscoveryRequired bool `json:"discovery_required,omitempty"`
 }
 
 type Router struct {
@@ -55,15 +68,15 @@ type Router struct {
 func Classify(task, explicit string) string {
 	t := strings.ToLower(task)
 	switch {
-	case containsAny(t, "security", "auth", "authentication", "authorization", "crypto", "permission", "secret", "token validation", "jwt"):
+	case containsAny(t, "security", "auth", "authentication", "authorization", "crypto", "permission", "secret", "token validation", "jwt", "безопасност", "авторизац", "аутентификац", "шифрован", "уязвимост"):
 		return "security"
-	case containsAny(t, "migration", "schema", "database migration", "drop table", "backfill"):
+	case containsAny(t, "migration", "schema", "database migration", "drop table", "backfill", "миграц", "схема бд", "схему бд", "схемы бд", "схеме бд", "схему базы", "схема базы"):
 		return "migration"
-	case containsAny(t, "breaking api", "public api", "backward compatibility", "breaking change"):
+	case containsAny(t, "breaking api", "public api", "backward compatibility", "breaking change", "публичный api", "публичного api", "публичное api", "обратной совместим", "обратную совместим"):
 		return "breaking-api"
-	case containsAny(t, "production incident", "outage", "rollback", "production bug", "sev1", "sev2"):
+	case containsAny(t, "production incident", "outage", "rollback", "production bug", "sev1", "sev2", "инцидент", "упал прод", "лежит прод", "откат релиза", "откатить релиз"):
 		return "production"
-	case containsAny(t, "architecture", "architect", "redesign", "system design"):
+	case containsAny(t, "architecture", "architect", "redesign", "system design", "архитектур"):
 		return "architecture"
 	}
 	if strings.TrimSpace(explicit) != "" && normalizeType(explicit) != "bounded" {
@@ -91,6 +104,15 @@ func (r Router) Decide(ctx context.Context, req Request) (Decision, error) {
 	if r.DisableLocal && (d.Route == "local" || d.Route == "local-verify") {
 		d = Decision{Route: "strong", TaskType: d.TaskType, Risk: d.Risk, Reason: "local models are disabled; the strong model owns all AI work", RecommendedContext: d.RecommendedContext}
 	}
+	var sensitive string
+	d.Tier, d.TierReason, sensitive = TaskTier(req.Task, d.TaskType, TierInput{DiffKnown: req.DiffKnown, DiffLines: req.DiffLines, ChangedFiles: req.ChangedFiles})
+	if sensitive != "" {
+		d.Sensitive = sensitive
+		d.RequireStrongReview = true
+		if d.Risk == "" || d.Risk == "low" {
+			d.Risk = "medium"
+		}
+	}
 	d.Review, d.ReviewReason = ReviewLevel(d, ReviewInput{DiffKnown: req.DiffKnown, DiffLines: req.DiffLines, ChangedFiles: req.ChangedFiles})
 	return d, nil
 }
@@ -101,7 +123,13 @@ func (r Router) decide(ctx context.Context, req Request) (Decision, error) {
 		return Decision{Route: "mechanical", TaskType: typeName, Risk: "low", Reason: "request can be answered from deterministic cache/semantic state", NoAI: true, LocalConfidence: 1}, nil
 	}
 	if req.ProjectMode == "existing" && !req.DiscoveryReady {
-		return Decision{Route: "strong", TaskType: typeName, Risk: "medium", Reason: "existing project has not satisfied the required discovery contract before modification", RequireStrongReview: true, HardGate: true}, nil
+		// Discovery gates local AI only. The task's own risk decides review:
+		// a typo in a brownfield project is still a typo.
+		d := Decision{Route: "strong", TaskType: typeName, Risk: "low", Reason: "existing project has not satisfied the discovery contract yet: no local AI before discovery, the strong model owns the task", HardGate: true, DiscoveryRequired: true}
+		if risk, reason, hard := hardRisk(req.Task, typeName); hard {
+			d.Risk, d.Reason, d.RequireStrongReview = risk, reason+"; discovery contract not satisfied yet", true
+		}
+		return d, nil
 	}
 	if risk, reason, hard := hardRisk(req.Task, typeName); hard {
 		return Decision{Route: "strong", TaskType: typeName, Risk: risk, Reason: reason, RequireStrongReview: true, HardGate: true}, nil

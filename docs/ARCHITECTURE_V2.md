@@ -106,7 +106,7 @@ and MCP tool `brain_repo_map`.
 - `brain_find_symbol`
 - `brain_find_references`
 - `brain_roles_list`, `brain_role`
-- `brain_route` (with `review: skip|light|strong`), `brain_developer_flow`
+- `brain_route` (with `tier: S|M|L` and `review: skip|light|strong`), `brain_developer_flow` (compact unless `detail=full`)
 
 The goal is a small stable contract. Coding agents should not know whether a symbol came from Serena, SCIP, or another backend.
 

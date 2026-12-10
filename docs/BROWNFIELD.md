@@ -74,7 +74,7 @@ An existing project is not eligible for local bounded execution until the discov
 - repository files,
 - task-related affected files.
 
-If discovery is incomplete, the adaptive router hard-gates local inference and escalates to strong-model ownership instead of guessing.
+If discovery is incomplete, the adaptive router hard-gates local inference and escalates to strong-model ownership instead of guessing (`hard_gate`, `discovery_required`). The gate is about where AI may run, not about the task's risk: it does not raise `risk`, `require_strong_review` or `review`. Those come from the task itself (hard-risk classes, sensitive work, tier and diff), so a typo in an existing project is still `tier: S`, `review: skip`.
 
 ## Interfaces
 
@@ -84,7 +84,7 @@ CLI:
 brain-core project-detect
 brain-core project-begin <session-id> <task>
 brain-core project-impact <session-id>
-brain-core developer-flow <session-id> <task>   # plan/recovery only
+brain-core developer-flow [--full] <session-id> <task>   # plan/recovery only; compact unless --full
 brain-core developer-run <session-id> <task>    # guarded execution
 brain-core local-run <task>                     # brownfield-aware legacy path
 ```
@@ -100,7 +100,7 @@ brain_developer_run
 brain_local_run
 ```
 
-`brain_developer_flow` performs recovery, impact discovery, semantic/context collection and routing without executing local AI. `brain_developer_run` follows the same guarded path and only invokes the local worker when the route permits it.
+`brain_developer_flow` performs recovery, impact discovery, semantic/context collection and routing without executing local AI. It answers with a compact summary (route, tier, review, impact summary, context markdown); `detail=full` returns the whole plan. `brain_developer_run` follows the same guarded path and only invokes the local worker when the route permits it.
 
 `brain_project_begin` is idempotent for the same session/task and reuses the first ownership baseline.
 
@@ -117,7 +117,7 @@ The recovery phase is deterministic. Typical existing-project preparation perfor
 
 Repository discovery, ownership tracking, Git history, tests/config lookup and cached semantic work stay outside model inference wherever possible.
 
-Broad task kinds supplied by mechanical discovery, such as `implementation`, never override high-risk evidence in the task itself. Security, migration, breaking-API, production and architecture signals remain hard gates to strong-model ownership across CLI, MCP and developer-flow entry points.
+Broad task kinds supplied by mechanical discovery, such as `implementation`, never override high-risk evidence in the task itself. Security, migration, breaking-API, production and architecture signals (English and Russian wording) remain hard gates to strong-model ownership across CLI, MCP and developer-flow entry points.
 
 ## Current precision boundaries
 

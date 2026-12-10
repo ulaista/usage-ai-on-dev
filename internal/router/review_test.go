@@ -29,7 +29,13 @@ func TestReviewLevel(t *testing.T) {
 		{"medium risk mid size", Decision{TaskType: "implementation", Risk: "medium"}, ReviewInput{DiffKnown: true, DiffLines: 150, ChangedFiles: []string{"x.go"}}, ReviewStrong},
 		{"medium risk trivial", Decision{TaskType: "implementation", Risk: "medium"}, ReviewInput{DiffKnown: true, DiffLines: 3, ChangedFiles: []string{"x.go"}}, ReviewLight},
 		{"unknown diff low risk", low, ReviewInput{}, ReviewLight},
-		{"unknown diff medium risk", Decision{Risk: "medium"}, ReviewInput{}, ReviewStrong},
+		{"unknown diff medium risk is not decided yet", Decision{Risk: "medium"}, ReviewInput{}, ReviewLight},
+		{"unknown diff tier S", Decision{Risk: "low", Tier: TierS}, ReviewInput{}, ReviewSkip},
+		{"unknown diff sensitive", Decision{Risk: "medium", Tier: TierM, Sensitive: "скидк"}, ReviewInput{}, ReviewStrong},
+		{"sensitive tiny diff", Decision{Risk: "medium", Tier: TierM, Sensitive: "password"}, ReviewInput{DiffKnown: true, DiffLines: 1, ChangedFiles: []string{"x.go"}}, ReviewStrong},
+		{"discovery gate alone does not raise review", Decision{Route: "strong", Risk: "low", HardGate: true, DiscoveryRequired: true, Tier: TierS}, ReviewInput{}, ReviewSkip},
+		{"docs-only diff beats a sensitive task text", Decision{Risk: "medium", Sensitive: "login", RequireStrongReview: true, Tier: TierM}, ReviewInput{DiffKnown: true, DiffLines: 10, ChangedFiles: []string{"docs/login.md"}}, ReviewSkip},
+		{"tier S with a strong-review requirement is not skipped", Decision{Route: "local-verify", Risk: "low", RequireStrongReview: true, Tier: TierS}, ReviewInput{}, ReviewLight},
 	}
 	for _, c := range cases {
 		got, reason := ReviewLevel(c.d, c.in)
