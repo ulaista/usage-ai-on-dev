@@ -17,16 +17,19 @@ import (
 	"strings"
 
 	"github.com/ulaista/usage-ai-on-dev/internal/domain"
+	"github.com/ulaista/usage-ai-on-dev/internal/statedir"
 )
 
-const cacheVersion = 1
+// cacheVersion 2: top-level-only JS/TS symbols and per-file vocabulary.
+const cacheVersion = 2
 
 var (
-	termRE       = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_-]{2,}`)
 	pythonImport = regexp.MustCompile(`(?m)^\s*(?:from\s+([A-Za-z0-9_.]+)\s+import|import\s+([A-Za-z0-9_.]+))`)
 	pythonSymbol = regexp.MustCompile(`(?m)^\s*(?:async\s+)?(def|class)\s+([A-Za-z_][A-Za-z0-9_]*)`)
 	jsImport     = regexp.MustCompile(`(?m)(?:import|export)[^\n]*?from\s*["']([^"']+)["']|require\(\s*["']([^"']+)["']\s*\)`)
-	jsSymbol     = regexp.MustCompile(`(?m)^\s*(?:export\s+)?(?:default\s+)?(class|function|interface|type|enum|const)\s+([A-Za-z_$][A-Za-z0-9_$]*)`)
+	// genericSymbol finds declarations in languages without a dedicated
+	// analyzer; only column-0 declarations count.
+	genericSymbol = regexp.MustCompile(`(?m)^(?:export\s+)?(?:default\s+)?(?:public\s+|private\s+|internal\s+)?(class|function|fn|def|interface|type|enum|struct|trait)\s+([A-Za-z_$][A-Za-z0-9_$]*)`)
 )
 
 var codeExtensions = map[string]bool{
@@ -76,6 +79,9 @@ type node struct {
 	Path            string   `json:"path"`
 	Signatures      []string `json:"signatures,omitempty"`
 	RawDependencies []string `json:"raw_dependencies,omitempty"`
+	// Words is the file's vocabulary (frequent identifier parts and words in
+	// strings), used to match a task against code it does not name in symbols.
+	Words []string `json:"words,omitempty"`
 }
 
 type cachedNode struct {
@@ -266,6 +272,7 @@ func (b Builder) analyze(relative string) (node, error) {
 	default:
 		n.Signatures = genericSignatures(string(content))
 	}
+	n.Words = vocabulary(string(content))
 	return n, nil
 }
 
@@ -321,10 +328,8 @@ func analyzePython(content string) ([]string, []string) {
 }
 
 func analyzeJS(content string) ([]string, []string) {
-	var signatures, deps []string
-	for _, match := range jsSymbol.FindAllStringSubmatch(content, -1) {
-		signatures = append(signatures, match[1]+" "+match[2])
-	}
+	signatures := jsSignatures(content)
+	var deps []string
 	for _, match := range jsImport.FindAllStringSubmatch(content, -1) {
 		dep := match[1]
 		if dep == "" {
@@ -338,7 +343,7 @@ func analyzeJS(content string) ([]string, []string) {
 }
 
 func genericSignatures(content string) []string {
-	matches := jsSymbol.FindAllStringSubmatch(content, -1)
+	matches := genericSymbol.FindAllStringSubmatch(content, -1)
 	out := make([]string, 0, len(matches))
 	for _, match := range matches {
 		out = append(out, match[1]+" "+match[2])
@@ -438,28 +443,38 @@ func seedScores(req Request, nodes map[string]node, changed map[string]bool) (ma
 	for path, n := range nodes {
 		base[path] = 0.05
 		reasons[path] = map[string]struct{}{}
-		lowerPath := strings.ToLower(path)
-		if changed[path] {
-			base[path] += 12
-			reasons[path]["changed"] = struct{}{}
-		}
+		relevance := 0.0
 		for _, semantic := range req.Semantic {
 			if strings.Contains(semantic.Raw, path) {
-				base[path] += 8
+				relevance += weightSemantic
 				reasons[path]["semantic"] = struct{}{}
 				break
 			}
 		}
-		joinedSignatures := strings.ToLower(strings.Join(n.Signatures, " "))
+		pathWords := identifierWords(path)
+		symbolWords := identifierWords(n.Signatures...)
 		for _, term := range terms {
-			if strings.Contains(lowerPath, term) {
-				base[path] += 3
+			switch {
+			case anyWordMatches(term, pathWords):
+				relevance += weightPath
 				reasons[path]["task:"+term] = struct{}{}
-			}
-			if strings.Contains(joinedSignatures, term) {
-				base[path] += 1.5
+			case anyWordMatches(term, symbolWords):
+				relevance += weightSymbol
 				reasons[path]["symbol:"+term] = struct{}{}
+			case anyWordMatches(term, n.Words):
+				relevance += weightVocab
+				reasons[path]["body:"+term] = struct{}{}
 			}
+		}
+		base[path] += relevance
+		if changed[path] {
+			// A changed file is a hint, not a verdict: it ranks high only when
+			// it is also relevant to the task.
+			base[path] += weightChanged
+			if relevance > 0 {
+				base[path] += weightChangedAndHit
+			}
+			reasons[path]["changed"] = struct{}{}
 		}
 	}
 	return base, reasons
@@ -487,24 +502,6 @@ func rank(base map[string]float64, adjacency map[string]map[string]struct{}) map
 		scores = next
 	}
 	return scores
-}
-
-func queryTerms(task string) []string {
-	stop := map[string]bool{"the": true, "and": true, "for": true, "with": true, "from": true, "into": true, "this": true, "that": true, "update": true, "implement": true}
-	seen := map[string]bool{}
-	var out []string
-	for _, raw := range termRE.FindAllString(task, -1) {
-		term := strings.ToLower(raw)
-		if stop[term] || seen[term] {
-			continue
-		}
-		seen[term] = true
-		out = append(out, term)
-		if len(out) >= 16 {
-			break
-		}
-	}
-	return out
 }
 
 func estimateEntryTokens(entry Entry) int {
@@ -547,7 +544,7 @@ func (b Builder) loadCache() cacheFile {
 }
 
 func (b Builder) saveCache(cache cacheFile) error {
-	if err := os.MkdirAll(filepath.Dir(b.CachePath), 0o755); err != nil {
+	if err := statedir.MkdirAll(filepath.Dir(b.CachePath)); err != nil {
 		return err
 	}
 	data, err := json.Marshal(cache)

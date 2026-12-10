@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/ulaista/usage-ai-on-dev/internal/statedir"
 )
 
 func ReportPath(stateDir string) string {
@@ -12,7 +14,7 @@ func ReportPath(stateDir string) string {
 }
 
 func SaveReport(path string, report Report) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := statedir.MkdirAll(filepath.Dir(path)); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(report, "", "  ")

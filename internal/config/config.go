@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/ulaista/usage-ai-on-dev/internal/statedir"
 )
 
 type Config struct {
@@ -14,31 +16,52 @@ type Config struct {
 	// LocalModelsEnabled turns on the Ollama/local-model layer (hardware
 	// policy, autotune, local worker and local routing). It is off by default:
 	// every AI task is then owned by the strong coding model.
-	LocalModelsEnabled bool     `json:"local_models_enabled"`
-	LocalModel         string   `json:"local_model"`
-	OllamaURL          string   `json:"ollama_url"`
-	TargetContext      int      `json:"target_context_tokens"`
-	RepoMapTokens      int      `json:"repo_map_tokens"`
-	RepoMapMaxFiles    int      `json:"repo_map_max_files"`
-	SerenaCommand      string   `json:"serena_command"`
-	SerenaArgs         []string `json:"serena_args"`
-	SemanticProvider   string   `json:"semantic_provider"`
+	LocalModelsEnabled bool   `json:"local_models_enabled"`
+	LocalModel         string `json:"local_model"`
+	OllamaURL          string `json:"ollama_url"`
+	TargetContext      int    `json:"target_context_tokens"`
+	// RoleContextTokens is the default context budget for calls made by a
+	// developer-agent role (brain_context with role=...): roles need a focused
+	// capsule, not the full orchestrator context.
+	RoleContextTokens int      `json:"role_context_tokens"`
+	RepoMapTokens     int      `json:"repo_map_tokens"`
+	RepoMapMaxFiles   int      `json:"repo_map_max_files"`
+	SerenaCommand     string   `json:"serena_command"`
+	SerenaArgs        []string `json:"serena_args"`
+	SemanticProvider  string   `json:"semantic_provider"`
 }
 
 func Default(root string) Config {
 	state := filepath.Join(root, ".project-brain")
 	return Config{
-		Root:             root,
-		StateDir:         state,
-		DatabasePath:     filepath.Join(state, "brain.db"),
-		LocalModel:       "qwen3.5:4b",
-		OllamaURL:        "http://127.0.0.1:11434",
-		TargetContext:    30000,
-		RepoMapTokens:    4500,
-		RepoMapMaxFiles:  8000,
-		SemanticProvider: "serena",
-		SerenaCommand:    "uvx",
-		SerenaArgs:       []string{"--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server", "--open-web-dashboard", "false"},
+		Root:              root,
+		StateDir:          state,
+		DatabasePath:      filepath.Join(state, "brain.db"),
+		LocalModel:        "qwen3.5:4b",
+		OllamaURL:         "http://127.0.0.1:11434",
+		TargetContext:     30000,
+		RoleContextTokens: DefaultRoleContextTokens,
+		RepoMapTokens:     4500,
+		RepoMapMaxFiles:   8000,
+		SemanticProvider:  "serena",
+		SerenaCommand:     "uvx",
+		SerenaArgs:        []string{"--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server", "--open-web-dashboard", "false"},
+	}
+}
+
+// DefaultRoleContextTokens is the context budget a role gets by default.
+const DefaultRoleContextTokens = 3500
+
+// ContextBudget picks the context budget of a call: an explicit maxTokens
+// wins, then the role budget for calls made by a role, then the target.
+func (c Config) ContextBudget(maxTokens int, role string) int {
+	switch {
+	case maxTokens > 0:
+		return maxTokens
+	case role != "":
+		return c.RoleContextTokens
+	default:
+		return c.TargetContext
 	}
 }
 
@@ -70,6 +93,9 @@ func Load(root string) (Config, error) {
 	if cfg.TargetContext <= 0 {
 		cfg.TargetContext = 30000
 	}
+	if cfg.RoleContextTokens <= 0 {
+		cfg.RoleContextTokens = DefaultRoleContextTokens
+	}
 	if cfg.RepoMapTokens <= 0 {
 		cfg.RepoMapTokens = 4500
 	}
@@ -100,7 +126,7 @@ func withoutDashboardPopup(args []string) []string {
 }
 
 func (c Config) Save() error {
-	if err := os.MkdirAll(c.StateDir, 0o755); err != nil {
+	if err := statedir.Ensure(c.StateDir); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(c, "", "  ")

@@ -51,7 +51,7 @@ var KnownBrainTools = map[string]bool{
 	"brain_project_impact": true, "brain_developer_flow": true, "brain_developer_run": true, "brain_route": true,
 	"brain_context": true, "brain_context_delta": true, "brain_repo_map": true, "brain_intent_create": true,
 	"brain_intent_list": true, "brain_batch_create": true, "brain_telemetry": true, "brain_find_symbol": true,
-	"brain_find_references": true, "brain_role": true, "brain_roles_list": true,
+	"brain_find_references": true, "brain_role": true, "brain_roles_list": true, "brain_role_report": true,
 }
 
 // Role is one developer-agent role.

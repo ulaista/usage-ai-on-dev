@@ -45,7 +45,12 @@ type RunResult struct {
 	NoAI                 bool                  `json:"no_ai"`
 }
 
-type Engine struct{ Service *core.Service }
+type Engine struct {
+	Service *core.Service
+	// ContextBudget overrides the context budget (e.g. the role budget);
+	// 0 keeps the configured target (or the hardware soft limit).
+	ContextBudget int
+}
 
 func (e Engine) Prepare(ctx context.Context, sessionID, task string) (Plan, error) {
 	if e.Service == nil { return Plan{}, fmt.Errorf("service is required") }
@@ -69,8 +74,13 @@ func (e Engine) Prepare(ctx context.Context, sessionID, task string) (Plan, erro
 		view,err:=hardware.Review(ctx,e.Service.Config.StateDir);if err!=nil{return Plan{},err};steps=append(steps,"hardware_policy_review")
 		contextBudget=view.Effective.SoftContextTokens;model=e.Service.Config.LocalModel;if view.Effective.PreferredModel!=""{model=view.Effective.PreferredModel}
 	}
+	if e.ContextBudget>0{contextBudget=e.ContextBudget}
 	compiled,err:=(contextpkg.Compiler{Service:e.Service}).CompileCached(ctx,task,contextBudget);if err!=nil{return Plan{},err};if compiled.Hit{steps=append(steps,"context_cache_reuse")}else{steps=append(steps,"context_compile")}
-	route,err:=(router.Router{Stats:e.Service.Store,DisableLocal:!localEnabled}).Decide(ctx,router.Request{Task:task,TaskType:baseline.TaskKind,Model:model,ContextTokens:compiled.Packet.EstimatedTokens,ProjectMode:baseline.Project.Mode,DiscoveryReady:impact.DiscoveryReady});if err!=nil{return Plan{},err};steps=append(steps,"adaptive_route")
+	// At task start the session has usually changed nothing yet: the review level
+	// then comes from risk alone, and brain_route(task, session_id) after the
+	// change measures this session's own diff.
+	reviewDiff:=MeasureReviewDiff(ctx,e.Service.Config.Root,&impact.Ownership);if len(reviewDiff.Files)==0{reviewDiff.Known=false}
+	route,err:=(router.Router{Stats:e.Service.Store,DisableLocal:!localEnabled}).Decide(ctx,router.Request{Task:task,TaskType:baseline.TaskKind,Model:model,ContextTokens:compiled.Packet.EstimatedTokens,ProjectMode:baseline.Project.Mode,DiscoveryReady:impact.DiscoveryReady,DiffKnown:reviewDiff.Known,DiffLines:reviewDiff.Lines,ChangedFiles:reviewDiff.Files});if err!=nil{return Plan{},err};steps=append(steps,"adaptive_route")
 	local,strong:=plannedAI(route);warnings:=[]string{}
 	if len(baseline.UserDirty)>0{warnings=append(warnings,"pre-existing developer changes are protected as USER_DIRTY and must not be reverted or overwritten implicitly")}
 	if len(impact.Ownership.Conflicts)>0{warnings=append(warnings,"files changed after baseline overlap USER_DIRTY; require explicit conflict-aware review before applying edits")}

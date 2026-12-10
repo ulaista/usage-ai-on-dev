@@ -37,8 +37,9 @@ SQLite at `.project-brain/brain.db` is the machine source of truth. Current tabl
 - `intents`
 - `batches`
 - `executions`
+- `role_runs` (one row per developer-role run: client, duration, tokens, cost, findings and the orchestrator's verdict; see README "Agent measurability")
 
-The database runs in WAL mode with foreign keys enabled. Markdown under `.project-brain/` remains the human/LLM-readable projection layer, not the primary transactional store.
+The database runs in WAL mode with foreign keys enabled. Every directory named `.project-brain` is created through `internal/statedir`, which drops a `.gitignore` with `*` into it, so runtime state never appears in `git status`. Markdown under `.project-brain/` remains the human/LLM-readable projection layer, not the primary transactional store.
 
 ## Semantic intelligence
 
@@ -62,14 +63,14 @@ The builder:
 2. parses compact signatures/imports for supported source types;
 3. reuses cached metadata for unchanged Git blobs;
 4. resolves local dependency edges where possible;
-5. seeds importance from the task, dirty files and Serena evidence;
+5. seeds importance from the task (path, top-level symbols, file vocabulary; Russian terms are stemmed and translated by a glossary), Serena evidence and dirty files — a dirty file gets a large boost only when it is also task-relevant;
 6. propagates importance over the dependency graph;
 7. emits only the highest-ranked entries that fit a strict token budget.
 
 Initial structural extraction is intentionally lightweight:
 
 - Go uses the standard library Go parser/AST;
-- Python and JS/TS use bounded import/signature extraction;
+- Python and JS/TS use bounded import/signature extraction; JS/TS keeps only column-0 declarations (top-level functions, classes, exported types/consts, top-level arrow functions, CommonJS exports);
 - the provider interface leaves room for Tree-sitter or SCIP to replace/augment edge extraction without changing Context Compiler contracts.
 
 The cache lives at `.project-brain/cache/repomap.json`. Files whose Git blob SHA has not changed are reused without reopening/parsing source. Dirty/untracked files are reanalyzed.
@@ -100,9 +101,12 @@ and MCP tool `brain_repo_map`.
 - `brain_intent_create`
 - `brain_intent_list`
 - `brain_batch_create`
-- `brain_telemetry`
+- `brain_telemetry` (`roles=true` adds the per-role report)
+- `brain_role_report`
 - `brain_find_symbol`
 - `brain_find_references`
+- `brain_roles_list`, `brain_role`
+- `brain_route` (with `review: skip|light|strong`), `brain_developer_flow`
 
 The goal is a small stable contract. Coding agents should not know whether a symbol came from Serena, SCIP, or another backend.
 
@@ -128,6 +132,8 @@ The Go Context Compiler now combines:
 5. hard trimming against the overall task context budget.
 
 The repository map receives roughly one fifth of the total context target by default. This keeps structural context useful without letting it crowd out HOT state or exact current diff evidence.
+
+Roles call `brain_context(task, role=…)` and get the small `role_context_tokens` budget (default 3500). Below 8000 tokens the compiler switches to a compact layout: 5 commits, one-line intents, at most 12 changed files listed in repo-map order, 45% of the budget for the map and 30% for the diff, which is cut per file by repo-map rank (omitted files are listed). The MCP answer carries only the markdown unless `include_packet=true`.
 
 Raw source should be loaded only when the ranked map, semantic evidence or current diffs are insufficient.
 

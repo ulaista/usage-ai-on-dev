@@ -102,3 +102,63 @@ type SemanticResult struct {
 	CacheKey    string `json:"cache_key,omitempty"`
 	RepoStateID string `json:"repo_state_id,omitempty"`
 }
+
+// RoleRun is one run of a developer-agent role (planner, code-reviewer, ...)
+// by any AI client. Counters are nil when unknown, so "0 findings" and "not
+// reported" stay distinct.
+type RoleRun struct {
+	ID         string `json:"id"`
+	Role       string `json:"role"`
+	Client     string `json:"client"`
+	Project    string `json:"project"`
+	SessionID  string `json:"session_id,omitempty"`
+	AgentID    string `json:"agent_id,omitempty"`
+	Model      string `json:"model,omitempty"`
+	Source     string `json:"source"`
+	Task       string `json:"task,omitempty"`
+	DurationMS int64  `json:"duration_ms"`
+	// InputTokens are uncached input tokens; cache reads and writes are kept
+	// apart because they are priced differently.
+	InputTokens      int64     `json:"input_tokens"`
+	OutputTokens     int64     `json:"output_tokens"`
+	CacheReadTokens  int64     `json:"cache_read_tokens"`
+	CacheWriteTokens int64     `json:"cache_write_tokens"`
+	CostUSD          float64   `json:"cost_usd"`
+	Findings         *int      `json:"findings,omitempty"`
+	Accepted         *int      `json:"accepted,omitempty"`
+	Fixed            *int      `json:"fixed,omitempty"`
+	Refused          *int      `json:"refused,omitempty"`
+	Outcome          string    `json:"outcome,omitempty"`
+	Summary          string    `json:"summary,omitempty"`
+	// VerdictAt is when the orchestrator judged the findings. Accepted and
+	// Refused are the orchestrator's numbers, never the role's own.
+	VerdictAt        time.Time `json:"verdict_at,omitempty"`
+	StartedAt        time.Time `json:"started_at"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
+
+// TotalTokens is every token the run consumed or produced.
+func (r RoleRun) TotalTokens() int64 {
+	return r.InputTokens + r.OutputTokens + r.CacheReadTokens + r.CacheWriteTokens
+}
+
+// RoleStats aggregates role runs for one role (or all roles when Role is "*").
+type RoleStats struct {
+	Role            string         `json:"role"`
+	Runs            int            `json:"runs"`
+	Clients         map[string]int `json:"clients,omitempty"`
+	AvgDurationMS   float64        `json:"avg_duration_ms"`
+	AvgTokens       float64        `json:"avg_tokens"`
+	TotalCostUSD    float64        `json:"total_cost_usd"`
+	AvgCostUSD      float64        `json:"avg_cost_usd"`
+	CostedRuns      int            `json:"costed_runs"`
+	Findings        int            `json:"findings"`
+	Accepted        int            `json:"accepted"`
+	Fixed           int            `json:"fixed"`
+	Refused         int            `json:"refused"`
+	JudgedFindings  int            `json:"judged_findings"`
+	AcceptanceRate  float64        `json:"acceptance_rate"`
+	RunsWithVerdict int            `json:"runs_with_verdict"`
+	LastRunAt       time.Time      `json:"last_run_at"`
+}

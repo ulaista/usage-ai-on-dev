@@ -11,6 +11,7 @@ import (
 	"github.com/ulaista/usage-ai-on-dev/internal/domain"
 	"github.com/ulaista/usage-ai-on-dev/internal/hardware"
 	"github.com/ulaista/usage-ai-on-dev/internal/semantic"
+	"github.com/ulaista/usage-ai-on-dev/internal/statedir"
 	"github.com/ulaista/usage-ai-on-dev/internal/store"
 )
 
@@ -22,6 +23,9 @@ type Service struct {
 }
 
 func Open(ctx context.Context, cfg config.Config, connectSemantic bool) (*Service, error) {
+	// The state directory always carries its own .gitignore, so Project Brain
+	// never shows up as untracked files in the project it serves.
+	if err := statedir.Ensure(cfg.StateDir); err != nil { return nil, err }
 	st, err := store.Open(cfg.DatabasePath)
 	if err != nil { return nil, err }
 	svc := &Service{Config: cfg, Store: st}

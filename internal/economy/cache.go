@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/ulaista/usage-ai-on-dev/internal/statedir"
 )
 
 func Fingerprint(parts ...string) string {
@@ -48,7 +50,7 @@ func (c FileCache) Load(namespace, key string, out any) (bool, error) {
 
 func (c FileCache) Save(namespace, key string, value any) error {
 	path := c.path(namespace, key)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := statedir.MkdirAll(filepath.Dir(path)); err != nil {
 		return err
 	}
 	data, err := json.Marshal(value)
