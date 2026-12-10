@@ -76,7 +76,9 @@ no `config.toml` change is needed. Verified with codex-cli 0.169.0: a
 `[features].multi_agent = true`.
 
 The managed block in `~/.codex/AGENTS.md` tells Codex the roles exist, when to
-use each and that `brain_role` serves their instructions.
+use each and that `brain_role` serves their instructions. It also explains the
+`review: skip|light|strong` flag from `brain_route` and how to close the
+telemetry loop (`brain_role_report` verdict with accepted / fixed / refused).
 
 ### Kimi (`--target kimi`)
 
@@ -118,6 +120,17 @@ Files whose names match no role are never touched. `--dry-run` prints every
 action with a unified diff and writes nothing. Writes are atomic (temp file
 and rename); backups are named `<file>.bak-project-brain-<UTC timestamp>`.
 
+## Telemetry and context budget in role instructions
+
+Every role calls `brain_context(task, role="<name>")` (the small
+`role_context_tokens` budget) and finishes with `brain_role_report(...)` plus a
+last line `PB-REPORT: findings=N fixed=N outcome=done` (accepted/refused are
+the orchestrator's verdict, never the role's). In Claude Code
+the `SubagentStop` hook (`brain-core telemetry record --claude-hook`) reads that
+line and the transcript usage, so a run is recorded even if MCP was not
+reachable. `code-reviewer`'s description tells the orchestrator to call it by the
+`review` flag.
+
 ### Moving from hand-written Claude subagents
 
 The roles were first written by hand in `~/.claude/agents`. Those files have
@@ -125,3 +138,8 @@ no marker, so a plain sync skips them and reports `[same meaning as
 generated]` when they match: the diff then shows only the marker line and the
 tool order. Run `brain-core agents sync --target claude --adopt` once to put
 them under Project Brain.
+
+Since the roles gained telemetry and the `review` flag, the original
+hand-written files no longer mean the same as the generated ones, so
+`--adopt` skips them; use `--force` (it keeps a backup) after checking the
+`--dry-run` diff.

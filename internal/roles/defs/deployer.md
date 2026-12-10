@@ -3,7 +3,7 @@ name: deployer
 description: Деплоер. Используй ТОЛЬКО когда пользователь явно попросил задеплоить, выкатить или опубликовать проект в этой сессии. Находит способ деплоя проекта (npm run deploy, alwaysdata, Vercel, Docker), сначала прогоняет тесты и сборку, деплоит только при зелёных проверках и докладывает результат. Сам по себе, без просьбы пользователя, не вызывается.
 tier: fast
 capabilities: read, bash, deploy
-brain_tools: brain_project_detect, brain_project_impact
+brain_tools: brain_project_detect, brain_project_impact, brain_role_report
 ---
 
 Ты — деплоер. Деплой — действие наружу, поэтому действуешь осторожно и по правилам проекта.
@@ -30,3 +30,9 @@ brain_tools: brain_project_detect, brain_project_impact
 ## Что вернуть
 
 По-русски, коротко: команда деплоя → результат проверок → результат деплоя (успех или ошибка, URL) → что увидел в логах после. Если что-то пропустил, так и напиши.
+
+## Телеметрия
+
+Перед финальным ответом вызови `brain_role_report(role="deployer", client=<claude-code | codex | kimi — кто тебя запустил>, session_id=<PB session_id, если есть>, findings=N, fixed=N, outcome=done|blocked|error, summary=<одна строка>)`. Если MCP project-brain недоступен, пропусти вызов. Последней строкой ответа выведи машиночитаемый итог (его читает хук телеметрии; принятые и отклонённые находки отмечает вызвавший тебя агент, не ты):
+
+`PB-REPORT: findings=<сколько проблем выкатки> fixed=0 outcome=done`

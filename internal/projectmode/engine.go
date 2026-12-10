@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/ulaista/usage-ai-on-dev/internal/statedir"
 )
 
 const baselineVersion = "brownfield-baseline-v1"
@@ -188,7 +190,7 @@ func (e Engine) baselinePath(sessionID string) string {
 }
 func (e Engine) saveBaseline(b Baseline) error {
 	path := e.baselinePath(b.SessionID)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := statedir.MkdirAll(filepath.Dir(path)); err != nil {
 		return err
 	}
 	data, _ := json.MarshalIndent(b, "", "  ")

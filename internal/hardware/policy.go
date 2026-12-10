@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/ulaista/usage-ai-on-dev/internal/statedir"
 )
 
 type Limits struct {
@@ -54,7 +56,7 @@ func LoadPolicy(path string) (Policy, error) {
 }
 
 func SavePolicy(path string, policy Policy) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { return err }
+	if err := statedir.MkdirAll(filepath.Dir(path)); err != nil { return err }
 	data, err := json.MarshalIndent(policy, "", "  ")
 	if err != nil { return err }
 	data = append(data, '\n')

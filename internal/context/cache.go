@@ -13,7 +13,7 @@ import (
 	"github.com/ulaista/usage-ai-on-dev/internal/gitctx"
 )
 
-const contextCacheVersion = "context-v1"
+const contextCacheVersion = "context-v2"
 
 type CachedPacket struct {
 	Packet  Packet `json:"packet"`

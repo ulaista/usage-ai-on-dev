@@ -1,10 +1,12 @@
 package gitctx
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -108,4 +110,85 @@ func (p Provider) Snapshot(ctx context.Context, maxDiffChars int) (Snapshot, err
 	logText, err := p.run(ctx, "log", "--oneline", "-n", "12")
 	if err != nil { return Snapshot{}, err }
 	return Snapshot{StateID: stateID, ChangedFiles: unique, Diff: diff, RecentCommits: lines(logText)}, nil
+}
+
+// DiffStat is the size of the working-tree change against HEAD, Project Brain
+// state excluded. Lines are added+deleted; untracked files count all their
+// lines; binary files count as one line each.
+type DiffStat struct {
+	Files map[string]int `json:"files"`
+	Lines int            `json:"lines"`
+}
+
+// maxCountedFileBytes caps how much of an untracked file is read to count lines.
+const maxCountedFileBytes = 1 << 20
+
+// DiffStat measures the current working-tree change.
+func (p Provider) DiffStat(ctx context.Context) (DiffStat, error) {
+	out := DiffStat{Files: map[string]int{}}
+	numstat, err := p.run(ctx, "diff", "--numstat", "HEAD", "--", ".", ":(exclude).project-brain")
+	if err != nil {
+		return out, err
+	}
+	for _, line := range lines(numstat) {
+		parts := strings.SplitN(line, "\t", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		n := 1
+		if parts[0] != "-" {
+			var added, deleted int
+			fmt.Sscan(parts[0], &added)
+			fmt.Sscan(parts[1], &deleted)
+			n = added + deleted
+		}
+		path := parts[2]
+		if arrow := strings.Index(path, " => "); arrow >= 0 {
+			path = renamedPath(path)
+		}
+		out.Files[path] = n
+	}
+	untracked, _ := p.run(ctx, "ls-files", "--others", "--exclude-standard")
+	var buf []byte
+	for _, path := range filterProjectPaths(lines(untracked)) {
+		clean := filepath.Clean(path)
+		if strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
+			continue
+		}
+		n := 1
+		if f, err := os.Open(filepath.Join(p.Root, clean)); err == nil {
+			if buf == nil {
+				buf = make([]byte, maxCountedFileBytes)
+			}
+			k, _ := io.ReadFull(f, buf)
+			f.Close()
+			n = bytes.Count(buf[:k], []byte("\n"))
+			if k > 0 && buf[k-1] != '\n' {
+				n++
+			}
+		}
+		out.Files[path] = n
+	}
+	for _, n := range out.Files {
+		out.Lines += n
+	}
+	return out, nil
+}
+
+// renamedPath resolves git's "dir/{old => new}/file" or "old => new" form to
+// the new path.
+func renamedPath(path string) string {
+	if open := strings.Index(path, "{"); open >= 0 {
+		if end := strings.Index(path[open:], "}"); end > 0 {
+			inner := path[open+1 : open+end]
+			if arrow := strings.Index(inner, " => "); arrow >= 0 {
+				joined := path[:open] + inner[arrow+4:] + path[open+end+1:]
+				return strings.ReplaceAll(joined, "//", "/")
+			}
+		}
+	}
+	if arrow := strings.Index(path, " => "); arrow >= 0 {
+		return path[arrow+4:]
+	}
+	return path
 }

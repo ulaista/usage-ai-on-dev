@@ -5,18 +5,18 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/ulaista/usage-ai-on-dev/internal/domain"
+	"github.com/ulaista/usage-ai-on-dev/internal/statedir"
 	_ "modernc.org/sqlite"
 )
 
 type Store struct{ db *sql.DB }
 
 func Open(path string) (*Store, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { return nil, err }
+	if err := statedir.MkdirAll(filepath.Dir(path)); err != nil { return nil, err }
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)")
 	if err != nil { return nil, err }
 	db.SetMaxOpenConns(8)
@@ -39,6 +39,9 @@ func (s *Store) migrate(ctx context.Context) error {
 		`CREATE INDEX IF NOT EXISTS idx_executions_model ON executions(model,created_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_executions_workload ON executions(task_type,model,created_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_cache_savings_kind ON cache_savings(kind,created_at)`,
+		`CREATE TABLE IF NOT EXISTS role_runs (id TEXT PRIMARY KEY,role TEXT NOT NULL,client TEXT NOT NULL DEFAULT '',project TEXT NOT NULL DEFAULT '',session_id TEXT NOT NULL DEFAULT '',agent_id TEXT NOT NULL DEFAULT '',model TEXT NOT NULL DEFAULT '',source TEXT NOT NULL DEFAULT '',task TEXT NOT NULL DEFAULT '',duration_ms INTEGER NOT NULL DEFAULT 0,input_tokens INTEGER NOT NULL DEFAULT 0,output_tokens INTEGER NOT NULL DEFAULT 0,cache_read_tokens INTEGER NOT NULL DEFAULT 0,cache_write_tokens INTEGER NOT NULL DEFAULT 0,cost_usd REAL NOT NULL DEFAULT 0,findings INTEGER NULL,accepted INTEGER NULL,fixed INTEGER NULL,refused INTEGER NULL,outcome TEXT NOT NULL DEFAULT '',summary TEXT NOT NULL DEFAULT '',verdict_at TEXT NOT NULL DEFAULT '',started_at TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`,
+		`CREATE INDEX IF NOT EXISTS idx_role_runs_role ON role_runs(role,created_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_role_runs_agent ON role_runs(agent_id)`,
 	}
 	for _, statement := range statements { if _, err := s.db.ExecContext(ctx, statement); err != nil { return err } }
 	return nil

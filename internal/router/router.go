@@ -21,6 +21,11 @@ type Request struct {
 	SemanticOnly   bool   `json:"semantic_only,omitempty"`
 	ProjectMode    string `json:"project_mode,omitempty"`
 	DiscoveryReady bool   `json:"discovery_ready,omitempty"`
+	// Diff of the change being routed or reviewed. DiffKnown=false means it was
+	// not measured; the review level then falls back to risk only.
+	DiffKnown    bool     `json:"diff_known,omitempty"`
+	DiffLines    int      `json:"diff_lines,omitempty"`
+	ChangedFiles []string `json:"changed_files,omitempty"`
 }
 
 type Decision struct {
@@ -34,6 +39,9 @@ type Decision struct {
 	Historical          domain.WorkloadStats `json:"historical"`
 	HardGate            bool                 `json:"hard_gate"`
 	NoAI                bool                 `json:"no_ai"`
+	// Review is how much review the change needs: skip, light or strong.
+	Review       string `json:"review"`
+	ReviewReason string `json:"review_reason"`
 }
 
 type Router struct {
@@ -77,10 +85,14 @@ func Classify(task, explicit string) string {
 
 func (r Router) Decide(ctx context.Context, req Request) (Decision, error) {
 	d, err := r.decide(ctx, req)
-	if err != nil || !r.DisableLocal || (d.Route != "local" && d.Route != "local-verify") {
+	if err != nil {
 		return d, err
 	}
-	return Decision{Route: "strong", TaskType: d.TaskType, Risk: d.Risk, Reason: "local models are disabled; the strong model owns all AI work", RecommendedContext: d.RecommendedContext}, nil
+	if r.DisableLocal && (d.Route == "local" || d.Route == "local-verify") {
+		d = Decision{Route: "strong", TaskType: d.TaskType, Risk: d.Risk, Reason: "local models are disabled; the strong model owns all AI work", RecommendedContext: d.RecommendedContext}
+	}
+	d.Review, d.ReviewReason = ReviewLevel(d, ReviewInput{DiffKnown: req.DiffKnown, DiffLines: req.DiffLines, ChangedFiles: req.ChangedFiles})
+	return d, nil
 }
 
 func (r Router) decide(ctx context.Context, req Request) (Decision, error) {

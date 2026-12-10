@@ -284,8 +284,30 @@ func codexAgentsBlock(list []roles.Role) string {
 	for _, r := range list {
 		fmt.Fprintf(&b, "- `%s` (%s): %s\n", r.Name, r.Tier, r.Description)
 	}
+	b.WriteString(OrchestrationGuide)
 	return b.String()
 }
+
+// OrchestrationGuide tells the orchestrating agent how much review a change
+// needs and how to close the telemetry loop. It is part of every generated
+// roles block.
+const OrchestrationGuide = `
+### Ревью по флагу review
+
+После изменения кода вызови ` + "`brain_route(task, session_id)`" + `: поле ` + "`review`" + ` считается по risk и размеру собственного diff сессии (правки пользователя USER_DIRTY не учитываются), причина — в ` + "`review_reason`" + `.
+
+- ` + "`skip`" + ` — тривиальная или только документационная правка: ` + "`code-reviewer`" + ` не зови, достаточно тестов проекта.
+- ` + "`light`" + ` — обычная правка: перечитай свой diff и прогони тесты; ` + "`code-reviewer`" + ` — только если сомневаешься.
+- ` + "`strong`" + ` — высокий risk, чувствительные пути (auth, миграции, CI, деплой-конфиги), большой diff (>300 строк или >8 файлов): ` + "`code-reviewer`" + ` обязателен.
+
+` + "`brain_developer_flow`" + ` тоже возвращает ` + "`route.review`" + `, но в начале задачи diff ещё пуст, поэтому там оценка только по risk.
+
+### Телеметрия ролей
+
+Каждая роль в конце вызывает ` + "`brain_role_report`" + ` и последней строкой пишет ` + "`PB-REPORT: findings=N fixed=N outcome=…`" + ` (в Claude Code его читает хук SubagentStop: ` + "`brain-core telemetry record --claude-hook`" + `). Принятые и отклонённые находки считает только оркестратор (ты), не сама роль. Когда решишь, что делать с находками, закрой цикл: ` + "`brain_role_report(run_id или agent_id, accepted=N, fixed=N, refused=N)`" + ` или ` + "`brain-core telemetry verdict --role <роль> --accepted N --refused N`" + `. Сводка — ` + "`brain-core telemetry --roles`" + ` или ` + "`brain_telemetry(roles=true)`" + `.
+
+Роли вызывают ` + "`brain_context(task, role=<имя>)`" + `: контекст собирается в маленьком бюджете (` + "`role_context_tokens`" + `, по умолчанию 3500).
+`
 
 // tomlString renders a TOML basic string.
 func tomlString(s string) string {

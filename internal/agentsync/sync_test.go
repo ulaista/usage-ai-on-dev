@@ -134,8 +134,21 @@ func TestHandEditedGeneratedFileNeedsForce(t *testing.T) {
 	}
 }
 
+// legacyRoles are the role definitions as first released (copied 1:1 from
+// the hand-written Claude subagents); later role edits make the legacy files
+// differ, which sync then reports instead of adopting.
+func legacyRoles(t *testing.T) []roles.Role {
+	t.Helper()
+	list, err := roles.LoadDir(filepath.Join("testdata", "roles-v1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
+}
+
 // The hand-written Claude subagents this package replaces must be recognised
-// as meaning the same as the generated files, so --adopt can take them over.
+// as meaning the same as files generated from the same role text, so --adopt
+// can take them over.
 func TestLegacyClaudeAgentsAreEquivalentAndAdoptable(t *testing.T) {
 	home := t.TempDir()
 	legacy, err := filepath.Glob(filepath.Join("testdata", "claude-agents", "*.md"))
@@ -147,19 +160,19 @@ func TestLegacyClaudeAgentsAreEquivalentAndAdoptable(t *testing.T) {
 	}
 	write(t, filepath.Join(home, ".claude", "agents", "mine.md"), "---\nname: mine\ndescription: x\n---\nuser agent\n")
 
-	rep := run(t, Options{Home: home, Targets: []string{"claude"}, Roles: builtin(t)})
+	rep := run(t, Options{Home: home, Targets: []string{"claude"}, Roles: legacyRoles(t)})
 	for _, c := range rep.Changes {
 		if c.Action != ActionSkip || !c.Equivalent {
 			t.Fatalf("%s: action %s equivalent %v, want skip+equivalent\n%s", c.Path, c.Action, c.Equivalent, c.Diff)
 		}
 	}
-	rep = run(t, Options{Home: home, Targets: []string{"claude"}, Roles: builtin(t), Adopt: true})
+	rep = run(t, Options{Home: home, Targets: []string{"claude"}, Roles: legacyRoles(t), Adopt: true})
 	for _, c := range rep.Changes {
 		if c.Action != ActionAdopt || c.Backup == "" {
 			t.Fatalf("%s: action %s backup %q, want adopt with backup", c.Path, c.Action, c.Backup)
 		}
 	}
-	rep = run(t, Options{Home: home, Targets: []string{"claude"}, Roles: builtin(t)})
+	rep = run(t, Options{Home: home, Targets: []string{"claude"}, Roles: legacyRoles(t)})
 	for _, c := range rep.Changes {
 		if c.Action != ActionUnchanged {
 			t.Fatalf("after adopt: %s %s, want unchanged", c.Action, c.Path)
@@ -167,6 +180,22 @@ func TestLegacyClaudeAgentsAreEquivalentAndAdoptable(t *testing.T) {
 	}
 	if got := read(t, filepath.Join(home, ".claude", "agents", "mine.md")); !strings.Contains(got, "user agent") {
 		t.Fatal("foreign agent file was touched")
+	}
+}
+
+// Edited roles no longer mean the same as the legacy hand-written files: sync
+// must report them as different (needing --force) rather than adopt them.
+func TestLegacyClaudeAgentsDifferFromEditedRoles(t *testing.T) {
+	home := t.TempDir()
+	legacy, _ := filepath.Glob(filepath.Join("testdata", "claude-agents", "*.md"))
+	for _, p := range legacy {
+		write(t, filepath.Join(home, ".claude", "agents", filepath.Base(p)), read(t, p))
+	}
+	rep := run(t, Options{Home: home, Targets: []string{"claude"}, Roles: builtin(t), Adopt: true})
+	for _, c := range rep.Changes {
+		if c.Action == ActionAdopt || c.Equivalent {
+			t.Fatalf("%s: legacy file adopted as equivalent to an edited role", c.Path)
+		}
 	}
 }
 
