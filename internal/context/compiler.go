@@ -3,6 +3,7 @@ package contextpkg
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 	"github.com/ulaista/usage-ai-on-dev/internal/domain"
 	"github.com/ulaista/usage-ai-on-dev/internal/gitctx"
 	"github.com/ulaista/usage-ai-on-dev/internal/repomap"
+	"github.com/ulaista/usage-ai-on-dev/internal/semantic"
 )
 
 type Packet struct {
@@ -112,6 +114,10 @@ func (c Compiler) Compile(ctx context.Context, task string, maxTokens int) (Pack
 		for _, term := range terms {
 			result, err := c.Service.Semantic.FindSymbol(ctx, domain.SymbolQuery{Pattern: term, Depth: 1})
 			if err != nil {
+				if errors.Is(err, semantic.ErrUnavailable) {
+					packet.Warnings = append(packet.Warnings, fmt.Sprintf("semantic: %v", err))
+					break
+				}
 				packet.Warnings = append(packet.Warnings, fmt.Sprintf("semantic %s: %v", term, err))
 				continue
 			}

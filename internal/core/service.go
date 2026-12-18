@@ -19,7 +19,6 @@ type Service struct {
 	Config        config.Config
 	Store         *store.Store
 	Semantic      semantic.Provider
-	SemanticError string
 }
 
 func Open(ctx context.Context, cfg config.Config, connectSemantic bool) (*Service, error) {
@@ -30,10 +29,9 @@ func Open(ctx context.Context, cfg config.Config, connectSemantic bool) (*Servic
 	if err != nil { return nil, err }
 	svc := &Service{Config: cfg, Store: st}
 	if connectSemantic && cfg.SemanticProvider == "serena" {
-		provider, err := semantic.ConnectSerena(ctx, cfg)
-		if err != nil { svc.SemanticError = err.Error(); return svc, nil }
-		if err := provider.Activate(ctx, cfg.Root); err != nil { _ = provider.Close(); svc.SemanticError = err.Error(); return svc, nil }
-		svc.Semantic = semantic.NewCachedProvider(provider, cfg.Root, cfg.StateDir, st)
+		// Serena starts on the first semantic call, not here: most sessions
+		// never ask for symbols, and cached results need no Serena at all.
+		svc.Semantic = semantic.NewCachedProvider(semantic.NewSerena(cfg, cfg.Root), cfg.Root, cfg.StateDir, st)
 	}
 	return svc, nil
 }
@@ -47,7 +45,7 @@ func (s *Service) Status(ctx context.Context)(map[string]any,error){
 	intents,err:=s.Store.ListActiveIntents(ctx);if err!=nil{return nil,err};telemetry,err:=s.Store.TelemetrySummary(ctx,"");if err!=nil{return nil,err};economySummary,err:=s.Store.EconomySummary(ctx);if err!=nil{return nil,err}
 	provider:="disabled";if s.Semantic!=nil{provider=s.Semantic.Name()}else if s.Config.SemanticProvider!=""{provider=s.Config.SemanticProvider+" (unavailable)"}
 	status:=map[string]any{"version":"0.10.0","root":s.Config.Root,"database":s.Config.DatabasePath,"semantic_provider":provider,"active_intents":len(intents),"telemetry":telemetry,"token_economy":economySummary}
-	if lifecycle,ok:=s.Semantic.(interface{Status() semantic.LifecycleStatus});ok{status["semantic_lifecycle"]=lifecycle.Status()}
+	if lifecycle,ok:=s.Semantic.(interface{Status() semantic.LifecycleStatus});ok{life:=lifecycle.Status();status["semantic_lifecycle"]=life;if life.Error!=""{status["semantic_provider"]=provider+" (unavailable)";status["semantic_error"]=life.Error}}
 	status["local_models_enabled"]=s.Config.LocalModelsEnabled
-	if s.Config.LocalModelsEnabled{if snapshot,err:=(hardware.SystemDetector{}).Snapshot(ctx);err==nil{status["hardware"]=snapshot}};if s.SemanticError!=""{status["semantic_error"]=s.SemanticError};return status,nil
+	if s.Config.LocalModelsEnabled{if snapshot,err:=(hardware.SystemDetector{}).Snapshot(ctx);err==nil{status["hardware"]=snapshot}};return status,nil
 }

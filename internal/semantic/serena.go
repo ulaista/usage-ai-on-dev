@@ -2,10 +2,12 @@ package semantic
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/ulaista/usage-ai-on-dev/internal/config"
@@ -16,37 +18,85 @@ type LifecycleStatus struct {
 	Connected     bool   `json:"connected"`
 	ActiveProject string `json:"active_project,omitempty"`
 	Reconnects    int    `json:"reconnects"`
+	Error         string `json:"error,omitempty"`
 }
 
+// ErrUnavailable marks a semantic provider that could not be started. Callers
+// that query several symbols in a row stop at the first such error.
+var ErrUnavailable = errors.New("semantic provider unavailable")
+
+// toolError is a failure reported by a Serena tool itself. The connection is
+// fine, so call returns it without reconnecting.
+type toolError struct{ msg string }
+
+func (e *toolError) Error() string { return e.msg }
+
+// Serena is a client for the Serena MCP server. It starts the Serena process
+// lazily, on the first semantic call, so a Project Brain session that never
+// asks for symbols does not keep a Serena (and its language servers) running.
+//
+// Calls are serialized by sem, which a waiting caller can leave when its
+// context ends. Status never waits for a call (the first one can take minutes
+// while uvx builds Serena): it reads a snapshot published after every change.
 type Serena struct {
-	mu            sync.Mutex
+	sem           chan struct{}
+	closed        atomic.Bool
+	statusMu      sync.Mutex
+	snapshot      LifecycleStatus
 	cfg           config.Config
+	project       string
 	session       *mcp.ClientSession
 	activeProject string
 	reconnects    int
+	started       bool
+	startErr      error
 }
 
-func ConnectSerena(ctx context.Context, cfg config.Config) (*Serena, error) {
-	s := &Serena{cfg: cfg}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.connectLocked(ctx); err != nil {
-		return nil, err
+// NewSerena returns a Serena client for project without starting the Serena
+// process. The process starts, and project is activated, on the first call.
+func NewSerena(cfg config.Config, project string) *Serena {
+	return &Serena{sem: make(chan struct{}, 1), cfg: cfg, project: project}
+}
+
+// errClosed is returned by calls made after Close.
+var errClosed = errors.New("serena client is closed")
+
+// lock takes the call lock, or gives up when ctx ends first.
+func (s *Serena) lock(ctx context.Context) error {
+	select {
+	case s.sem <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	return s, nil
+}
+
+// unlock publishes the state the call left and releases the call lock.
+func (s *Serena) unlock() {
+	status := LifecycleStatus{Connected: s.session != nil, ActiveProject: s.activeProject, Reconnects: s.reconnects}
+	if s.startErr != nil {
+		status.Error = s.startErr.Error()
+	}
+	s.statusMu.Lock()
+	s.snapshot = status
+	s.statusMu.Unlock()
+	<-s.sem
 }
 
 func (s *Serena) Name() string { return "serena" }
 
 func (s *Serena) Status() LifecycleStatus {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return LifecycleStatus{Connected: s.session != nil, ActiveProject: s.activeProject, Reconnects: s.reconnects}
+	s.statusMu.Lock()
+	defer s.statusMu.Unlock()
+	return s.snapshot
 }
 
+// Close stops Serena. Calls waiting for the lock, and any later ones, fail with
+// errClosed instead of starting a new Serena process.
 func (s *Serena) Close() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.closed.Store(true)
+	_ = s.lock(context.Background())
+	defer s.unlock()
 	return s.closeLocked()
 }
 
@@ -61,6 +111,51 @@ func (s *Serena) connectLocked(ctx context.Context) error {
 		return fmt.Errorf("connect serena: %w", err)
 	}
 	s.session = session
+	return nil
+}
+
+// ensureLocked starts Serena and activates the project on first use. If the
+// very first start fails, the error is kept and returned by later calls, so a
+// missing or broken Serena is not respawned on every call; a start cut short
+// by a cancelled context is not kept. After a successful start, failures go
+// through the reconnect path in call instead.
+func (s *Serena) ensureLocked(ctx context.Context) error {
+	if s.closed.Load() {
+		return errClosed
+	}
+	if s.startErr != nil {
+		return s.startErr
+	}
+	if s.started {
+		if s.session != nil {
+			return nil
+		}
+		// A reconnect failed earlier and left no session: start a new one
+		// and activate the project again, as the first start did.
+		if err := s.connectLocked(ctx); err != nil {
+			return err
+		}
+		if s.project != "" {
+			if err := s.activateLocked(ctx, s.project); err != nil {
+				_ = s.closeLocked()
+				return err
+			}
+		}
+		return nil
+	}
+	err := s.connectLocked(ctx)
+	if err == nil && s.project != "" {
+		err = s.activateLocked(ctx, s.project)
+	}
+	if err != nil {
+		_ = s.closeLocked()
+		if ctx.Err() == nil {
+			s.startErr = fmt.Errorf("start serena: %w: %w", ErrUnavailable, err)
+			return s.startErr
+		}
+		return err
+	}
+	s.started = true
 	return nil
 }
 
@@ -87,6 +182,9 @@ func (s *Serena) callOnceLocked(ctx context.Context, name string, args map[strin
 			parts = append(parts, text.Text)
 		}
 	}
+	if res.IsError {
+		return "", &toolError{msg: fmt.Sprintf("serena tool %s failed: %s", name, strings.Join(parts, "\n"))}
+	}
 	if len(parts) == 0 {
 		return "", fmt.Errorf("serena tool %s returned no text content", name)
 	}
@@ -94,14 +192,20 @@ func (s *Serena) callOnceLocked(ctx context.Context, name string, args map[strin
 }
 
 func (s *Serena) call(ctx context.Context, name string, args map[string]any) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.connectLocked(ctx); err != nil {
+	if err := s.lock(ctx); err != nil {
+		return "", err
+	}
+	defer s.unlock()
+	if err := s.ensureLocked(ctx); err != nil {
 		return "", err
 	}
 	raw, err := s.callOnceLocked(ctx, name, args)
 	if err == nil {
 		return raw, nil
+	}
+	var toolErr *toolError
+	if errors.As(err, &toolErr) || ctx.Err() != nil || s.closed.Load() {
+		return "", err
 	}
 
 	firstErr := err
@@ -112,6 +216,7 @@ func (s *Serena) call(ctx context.Context, name string, args map[string]any) (st
 	s.reconnects++
 	if s.activeProject != "" && name != "activate_project" {
 		if _, err := s.callOnceLocked(ctx, "activate_project", map[string]any{"project": s.activeProject}); err != nil {
+			_ = s.closeLocked()
 			return "", fmt.Errorf("serena reactivation after reconnect failed: %w", err)
 		}
 	}
@@ -123,15 +228,36 @@ func (s *Serena) call(ctx context.Context, name string, args map[string]any) (st
 }
 
 func (s *Serena) Activate(ctx context.Context, project string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if err := s.lock(ctx); err != nil {
+		return err
+	}
+	defer s.unlock()
+	if s.closed.Load() {
+		return errClosed
+	}
 	if s.session != nil && s.activeProject == project {
 		return nil
 	}
 	if err := s.connectLocked(ctx); err != nil {
 		return err
 	}
+	if err := s.activateLocked(ctx, project); err != nil {
+		return err
+	}
+	s.project = project
+	s.started = true
+	s.startErr = nil
+	return nil
+}
+
+func (s *Serena) activateLocked(ctx context.Context, project string) error {
 	if _, err := s.callOnceLocked(ctx, "activate_project", map[string]any{"project": project}); err != nil {
+		// Serena refused the project, or the caller gave up: a new process
+		// would get the same answer, so only a broken connection is retried.
+		var toolErr *toolError
+		if errors.As(err, &toolErr) || ctx.Err() != nil {
+			return fmt.Errorf("activate serena project: %w", err)
+		}
 		_ = s.closeLocked()
 		if err2 := s.connectLocked(ctx); err2 != nil {
 			return fmt.Errorf("activate serena project failed (%v), reconnect failed: %w", err, err2)

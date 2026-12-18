@@ -43,7 +43,7 @@ The database runs in WAL mode with foreign keys enabled. Every directory named `
 
 ## Semantic intelligence
 
-The core defines a `SemanticProvider` interface. The default provider is Serena, launched as an external MCP process and activated against the current project root.
+The core defines a `SemanticProvider` interface. The default provider is Serena, launched as an external MCP process and activated against the current project root. Serena starts lazily, on the first semantic call that misses the cache, not when `brain-core mcp` starts, so sessions that never look up symbols run no Serena process.
 
 Project Brain currently maps these semantic operations:
 
@@ -51,7 +51,7 @@ Project Brain currently maps these semantic operations:
 - reference lookup -> Serena `find_referencing_symbols`
 - file overview -> Serena `get_symbols_overview`
 
-Serena is an enhancement rather than a hard dependency. If the external semantic process cannot start, the Go core keeps serving SQLite, Git context and repo-map functions while semantic-specific tools report the provider error.
+Serena is an enhancement rather than a hard dependency. If the external semantic process cannot start, the Go core keeps serving SQLite, Git context and repo-map functions while semantic-specific tools report the provider error. A failed first start is remembered for the life of the process (`semantic.ErrUnavailable`), so Serena is not respawned on every call; `brain_status` then shows `serena (unavailable)` and the error. Errors reported by a Serena tool itself (`isError`) are returned as errors and are never cached as results.
 
 ## Ranked repository map
 
