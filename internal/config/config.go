@@ -31,6 +31,15 @@ type Config struct {
 	SemanticProvider  string   `json:"semantic_provider"`
 }
 
+// SerenaSource pins the Serena release Project Brain is built against. Serena
+// 2.x replaced find_symbol, find_referencing_symbols and get_symbols_overview
+// with a REPL tool and made activate_project require a session id, so the
+// unpinned repository (always the newest release) no longer works.
+const SerenaSource = "git+https://github.com/oraios/serena@v1.7.0"
+
+// serenaRepo is the unpinned source older configs saved.
+const serenaRepo = "git+https://github.com/oraios/serena"
+
 func Default(root string) Config {
 	state := filepath.Join(root, ".project-brain")
 	return Config{
@@ -45,7 +54,7 @@ func Default(root string) Config {
 		RepoMapMaxFiles:   8000,
 		SemanticProvider:  "serena",
 		SerenaCommand:     "uvx",
-		SerenaArgs:        []string{"--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server", "--open-web-dashboard", "false"},
+		SerenaArgs:        []string{"--from", SerenaSource, "serena", "start-mcp-server", "--open-web-dashboard", "false"},
 	}
 }
 
@@ -102,8 +111,22 @@ func Load(root string) (Config, error) {
 	if cfg.RepoMapMaxFiles <= 0 {
 		cfg.RepoMapMaxFiles = 8000
 	}
-	cfg.SerenaArgs = withoutDashboardPopup(cfg.SerenaArgs)
+	cfg.SerenaArgs = withoutDashboardPopup(pinSerenaSource(cfg.SerenaArgs))
 	return cfg, nil
+}
+
+// pinSerenaSource replaces the unpinned Serena repository that configs saved
+// before SerenaSource existed carry; an explicit ref (repo@ref) or another
+// source is left untouched.
+func pinSerenaSource(args []string) []string {
+	for i, a := range args {
+		if a == serenaRepo || a == serenaRepo+".git" {
+			out := append([]string{}, args...)
+			out[i] = SerenaSource
+			return out
+		}
+	}
+	return args
 }
 
 // withoutDashboardPopup stops Serena from opening its web dashboard in the

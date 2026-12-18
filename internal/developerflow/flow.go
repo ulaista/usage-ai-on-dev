@@ -3,6 +3,7 @@ package developerflow
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	contextpkg "github.com/ulaista/usage-ai-on-dev/internal/context"
 	"github.com/ulaista/usage-ai-on-dev/internal/core"
 	"github.com/ulaista/usage-ai-on-dev/internal/domain"
+	"github.com/ulaista/usage-ai-on-dev/internal/semantic"
 	"github.com/ulaista/usage-ai-on-dev/internal/hardware"
 	"github.com/ulaista/usage-ai-on-dev/internal/localworker"
 	"github.com/ulaista/usage-ai-on-dev/internal/projectmode"
@@ -71,6 +73,7 @@ func (e Engine) Prepare(ctx context.Context, sessionID, task string) (Plan, erro
 		for _,term:=range semanticTerms(task,4){
 			result,findErr:=e.Service.Semantic.FindSymbol(ctx,domain.SymbolQuery{Pattern:term,Depth:1})
 			steps=append(steps,"semantic_find:"+term)
+			if errors.Is(findErr,semantic.ErrUnavailable){steps=append(steps,"semantic_unavailable");break}
 			if findErr==nil&&strings.TrimSpace(result.Raw)!=""{semanticEvidence=append(semanticEvidence,SemanticEvidence{Query:term,Result:result})}
 		}
 	}

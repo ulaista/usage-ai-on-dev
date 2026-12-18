@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -28,7 +30,7 @@ func TestLoadAddsDashboardFlagToSavedConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server", "--open-web-dashboard", "false"}
+	want := []string{"--from", SerenaSource, "serena", "start-mcp-server", "--open-web-dashboard", "false"}
 	if !reflect.DeepEqual(cfg.SerenaArgs, want) {
 		t.Fatalf("got %v, want %v", cfg.SerenaArgs, want)
 	}
@@ -42,5 +44,29 @@ func TestExplicitDashboardChoiceIsKept(t *testing.T) {
 	custom := []string{"my-lsp-bridge"}
 	if got := withoutDashboardPopup(custom); !reflect.DeepEqual(got, custom) {
 		t.Fatalf("non-Serena commands must be untouched: %v", got)
+	}
+}
+
+func TestDefaultSerenaSourceIsPinned(t *testing.T) {
+	args := Default(t.TempDir()).SerenaArgs
+	if !slices.Contains(args, SerenaSource) || !strings.Contains(SerenaSource, "@v1.") {
+		t.Fatalf("default Serena source is not pinned to 1.x: %v", args)
+	}
+}
+
+func TestPinSerenaSourceLeavesExplicitSourcesAlone(t *testing.T) {
+	for _, args := range [][]string{
+		{"--from", "git+https://github.com/oraios/serena@v1.6.1", "serena", "start-mcp-server"},
+		{"--from", "/opt/serena", "serena", "start-mcp-server"},
+		{"serena", "start-mcp-server"},
+	} {
+		if got := pinSerenaSource(args); !reflect.DeepEqual(got, args) {
+			t.Fatalf("pinSerenaSource(%v) = %v", args, got)
+		}
+	}
+	old := []string{"--from", "git+https://github.com/oraios/serena", "serena"}
+	got := pinSerenaSource(old)
+	if got[1] != SerenaSource || old[1] != "git+https://github.com/oraios/serena" {
+		t.Fatalf("pinSerenaSource(%v) = %v, input must stay unchanged", old, got)
 	}
 }

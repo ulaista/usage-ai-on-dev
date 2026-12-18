@@ -71,7 +71,7 @@ func main(){
 	case "economy":
 		svc,err:=core.Open(ctx,cfg,false);if err!=nil{log.Fatal(err)};defer svc.Close();stats,err:=svc.Store.EconomySummary(ctx);if err!=nil{log.Fatal(err)};printJSON(stats)
 	case "semantic-find":
-		if flag.NArg()<2{log.Fatal("semantic-find requires a symbol pattern")};svc,err:=core.Open(ctx,cfg,true);if err!=nil{log.Fatal(err)};defer svc.Close();if svc.Semantic==nil{log.Fatalf("semantic provider unavailable: %s",svc.SemanticError)};result,err:=svc.Semantic.FindSymbol(ctx,domain.SymbolQuery{Pattern:flag.Arg(1),Depth:1});if err!=nil{log.Fatal(err)};printJSON(result)
+		if flag.NArg()<2{log.Fatal("semantic-find requires a symbol pattern")};svc,err:=core.Open(ctx,cfg,true);if err!=nil{log.Fatal(err)};defer svc.Close();if svc.Semantic==nil{log.Fatalf("semantic provider is disabled (semantic_provider=%q)",cfg.SemanticProvider)};result,err:=svc.Semantic.FindSymbol(ctx,domain.SymbolQuery{Pattern:flag.Arg(1),Depth:1});if err!=nil{log.Fatal(err)};printJSON(result)
 	case "mcp":
 		svc,err:=core.Open(ctx,cfg,true);if err!=nil{log.Fatal(err)};defer svc.Close();server:=mcpserver.NewDeveloper(svc);if err:=server.Run(ctx,&mcp.StdioTransport{});err!=nil{log.Fatal(err)}
 	default:usage();os.Exit(2)
